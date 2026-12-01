@@ -96,6 +96,36 @@ docker exec -i pos-postgres psql -U postgres -d pos_db -v ON_ERROR_STOP=1 \
   -f - < scripts/seed-productos.sql
 ```
 
+### Consultas directas (un registro por tabla)
+
+Si solo necesitas insertar un registro de cada catálogo, ejecuta estas sentencias en orden
+(desde `psql`, DBeaver o cualquier cliente SQL):
+
+```sql
+INSERT INTO categorias (categoria_id, nombre, esta_activo, fecha_alta, ultima_actualizacion)
+VALUES ('11111111-1111-1111-1111-111111111111', 'Bebidas', true, NOW(), NOW());
+
+INSERT INTO marcas (marca_id, nombre, esta_activo, fecha_alta, ultima_actualizacion)
+VALUES ('22222222-2222-2222-2222-222222222222', 'Marca Demo', true, NOW(), NOW());
+
+INSERT INTO proveedores (proveedor_id, nombre, documento_fiscal, direccion, telefono, email, contacto, esta_activo, fecha_alta, ultima_actualizacion)
+VALUES (
+    '33333333-3333-3333-3333-333333333333',
+    'Proveedor Demo',
+    '123456789',
+    'Calle 123 #45-67',
+    '3001234567',
+    'proveedor.demo@example.com',
+    'Juan Perez',
+    true,
+    NOW(),
+    NOW()
+);
+```
+
+> Si las ejecutas dos veces fallarán por clave primaria duplicada. Para hacerlas reejecutables,
+> agrega `ON CONFLICT DO NOTHING;` al final de cada sentencia.
+
 ### Datos incluidos
 
 UUID de catálogos usados por los productos de ejemplo:
