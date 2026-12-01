@@ -1,0 +1,34 @@
+spring:
+  application:
+    name: api
+  # 🧵 Hilos Virtuales (Java 25)
+  threads:
+    virtual:
+      enabled: true
+
+  # 🐘 PostgreSQL
+  datasource:
+    url: jdbc:postgresql://localhost:5433/pos_db
+    username: ${DB_USERNAME:postgres}
+    password: ${DB_PASSWORD:postgres}
+    driver-class-name: org.postgresql.Driver
+
+  jpa:
+    hibernate:
+      ddl-auto: validate
+    show-sql: true
+    open-in-view: false
+    properties:
+      hibernate:
+        format_sql: true
+  liquibase:
+    change-log: classpath:db/changelog/db.changelog-master.yaml
+
+server:
+  port: 8080
+
+logging:
+  pattern:
+    console: "%d{yyyy-MM-dd HH:mm:ss.SSS} [%thread] [traceId=%X{traceId:-N/A}] %-5level %logger{36} - %msg%n"
+  level:
+    com.pos.api: DEBUG

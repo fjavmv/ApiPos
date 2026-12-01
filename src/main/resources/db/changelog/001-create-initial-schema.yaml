@@ -1,0 +1,78 @@
+databaseChangeLog:
+  - changeSet:
+      id: 001-create-initial-schema
+      author: javier
+      changes:
+        - createTable:
+            tableName: categorias
+            columns:
+              - column: { name: categoria_id, type: uuid, constraints: { primaryKey: true, nullable: false } }
+              - column: { name: nombre, type: varchar(100), constraints: { nullable: false, unique: true } }
+              - column: { name: esta_activo, type: boolean, constraints: { nullable: false } }
+              - column: { name: fecha_alta, type: timestamp, constraints: { nullable: false } }
+              - column: { name: ultima_actualizacion, type: timestamp, constraints: { nullable: false } }
+
+        - createTable:
+            tableName: marcas
+            columns:
+              - column: { name: marca_id, type: uuid, constraints: { primaryKey: true, nullable: false } }
+              - column: { name: nombre, type: varchar(100), constraints: { nullable: false, unique: true } }
+              - column: { name: esta_activo, type: boolean, constraints: { nullable: false } }
+              - column: { name: fecha_alta, type: timestamp, constraints: { nullable: false } }
+              - column: { name: ultima_actualizacion, type: timestamp, constraints: { nullable: false } }
+
+        - createTable:
+            tableName: proveedores
+            columns:
+              - column: { name: proveedor_id, type: uuid, constraints: { primaryKey: true, nullable: false } }
+              - column: { name: nombre, type: varchar(150), constraints: { nullable: false } }
+              - column: { name: documento_fiscal, type: varchar(50) }
+              - column: { name: direccion, type: varchar(255) }
+              - column: { name: telefono, type: varchar(30) }
+              - column: { name: email, type: varchar(150) }
+              - column: { name: contacto, type: varchar(150) }
+              - column: { name: esta_activo, type: boolean, constraints: { nullable: false } }
+              - column: { name: fecha_alta, type: timestamp, constraints: { nullable: false } }
+              - column: { name: ultima_actualizacion, type: timestamp, constraints: { nullable: false } }
+
+        - createTable:
+            tableName: productos
+            columns:
+              - column: { name: producto_id, type: uuid, constraints: { primaryKey: true, nullable: false } }
+              - column: { name: sku, type: varchar(50), constraints: { nullable: false, unique: true } }
+              - column: { name: codigo_barras, type: varchar(50), constraints: { unique: true } }
+              - column: { name: nombre, type: varchar(150), constraints: { nullable: false } }
+              - column: { name: descripcion, type: text }
+              - column: { name: categoria_id, type: uuid, constraints: { nullable: false } }
+              - column: { name: marca_id, type: uuid }
+              - column: { name: proveedor_id, type: uuid }
+              - column: { name: presentacion, type: varchar(255) }
+              - column: { name: precio_compra, type: "numeric(10,2)", constraints: { nullable: false } }
+              - column: { name: precio_venta, type: "numeric(10,2)", constraints: { nullable: false } }
+              - column: { name: tasa_impuesto, type: "numeric(5,2)", constraints: { nullable: false } }
+              - column: { name: stock_actual, type: integer, constraints: { nullable: false } }
+              - column: { name: stock_minimo, type: integer, constraints: { nullable: false } }
+              - column: { name: descuento_porcentaje, type: "numeric(5,2)" }
+              - column: { name: mostrar_en_pos, type: boolean, constraints: { nullable: false } }
+              - column: { name: esta_activo, type: boolean, constraints: { nullable: false } }
+              - column: { name: fecha_alta, type: timestamp, constraints: { nullable: false } }
+              - column: { name: ultima_actualizacion, type: timestamp, constraints: { nullable: false } }
+
+        - addForeignKeyConstraint:
+            baseTableName: productos
+            baseColumnNames: categoria_id
+            referencedTableName: categorias
+            referencedColumnNames: categoria_id
+            constraintName: fk_productos_categoria
+        - addForeignKeyConstraint:
+            baseTableName: productos
+            baseColumnNames: marca_id
+            referencedTableName: marcas
+            referencedColumnNames: marca_id
+            constraintName: fk_productos_marca
+        - addForeignKeyConstraint:
+            baseTableName: productos
+            baseColumnNames: proveedor_id
+            referencedTableName: proveedores
+            referencedColumnNames: proveedor_id
+            constraintName: fk_productos_proveedor
