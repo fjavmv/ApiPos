@@ -39,7 +39,7 @@ import java.util.List;
 
 /**
  * Configuración de seguridad: JWT stateless, autorización por rol y CORS para el POS.
- * El rol Administrador gestiona usuarios y roles; el resto de la API exige autenticación.
+ * El rol Administrador gestiona usuarios, roles y reportes; el resto de la API exige autenticación.
  */
 @Configuration
 @SecurityScheme(
@@ -65,7 +65,8 @@ public class SecurityConfig {
                                 "/swagger-ui/**",
                                 "/swagger-ui.html").permitAll()
                         .requestMatchers(HttpMethod.OPTIONS, "/**").permitAll()
-                        .requestMatchers("/api/roles/**", "/api/usuarios/**").hasRole("Administrador")
+                        .requestMatchers("/api/roles/**", "/api/usuarios/**", "/api/reportes/**")
+                        .hasRole("Administrador")
                         .anyRequest().authenticated())
                 .oauth2ResourceServer(oauth2 -> oauth2
                         .jwt(jwt -> jwt.jwtAuthenticationConverter(jwtAuthenticationConverter)))

@@ -2,10 +2,11 @@
 
 API REST para la gestión de un punto de venta (POS). Implementa el CRUD de productos y de los
 catálogos de categorías, marcas y proveedores, el Kardex de inventario (entradas, salidas y
-ajustes de stock), la gestión de clientes, la caja con apertura y cierre de turnos, y la
-administración de roles y usuarios con autenticación JWT. Incluye listado paginado con búsqueda
-parcial y búsquedas exactas por SKU, código de barras y nombre, con PostgreSQL como base de datos
-y Liquibase como dueño del esquema.
+ajustes de stock), la gestión de clientes, la caja con apertura y cierre de turnos, las ventas
+con pagos mixtos y los reportes de ventas e inventario, además de la administración de roles y
+usuarios con autenticación JWT. Incluye listado paginado con búsqueda parcial y búsquedas exactas
+por SKU, código de barras y nombre, con PostgreSQL como base de datos y Liquibase como dueño del
+esquema.
 
 ## Stack
 
@@ -35,7 +36,8 @@ com.pos.api
 - Los casos de uso dependen de puertos de dominio: `IProductoDomainRepositoryPort`,
   `ICategoriaRepositoryPort`, `IMarcaRepositoryPort`, `IProveedorRepositoryPort`,
   `IClienteRepositoryPort`, `IMovimientoStockRepositoryPort`, `ITurnoCajaRepositoryPort`,
-  `IRolRepositoryPort`, `IUsuarioRepositoryPort` e `IPasswordHasherPort`.
+  `IRolRepositoryPort`, `IUsuarioRepositoryPort`, `IPasswordHasherPort`, `IVentaRepositoryPort`,
+  `IMetodoPagoRepositoryPort`, `IPagoRepositoryPort` e `IReporteRepositoryPort`.
 - Los adaptadores de `infrastructure` implementan esos puertos con Spring Data JPA y
   Spring Security (BCrypt).
 - `infrastructure.security` concentra la configuración de seguridad, la generación de JWT y
@@ -181,8 +183,8 @@ docker exec pos-postgres psql -U postgres -d pos_db -c \
 ## Endpoints
 
 Salvo `POST /api/auth/login`, la documentación OpenAPI y las peticiones `OPTIONS`, todos los
-endpoints exigen la cabecera `Authorization: Bearer <token>`. Los recursos `/api/roles/**` y
-`/api/usuarios/**` requieren el rol `Administrador`.
+endpoints exigen la cabecera `Authorization: Bearer <token>`. Los recursos `/api/roles/**`,
+`/api/usuarios/**` y `/api/reportes/**` requieren el rol `Administrador`.
 
 ### Autenticación
 
@@ -462,6 +464,46 @@ curl -X POST http://localhost:8080/api/ventas \
 
 La respuesta `201` incluye la cabecera, el detalle con los precios históricos y los pagos aplicados.
 
+### Reportes
+
+Base: `/api/reportes` · requiere rol `Administrador`
+
+| Método | Ruta | Descripción | Respuestas |
+|---|---|---|---|
+| `GET` | `/api/reportes/resumen-ventas?desde=&hasta=` | Totales y ticket promedio de ventas completadas | `200` |
+| `GET` | `/api/reportes/ventas-por-metodo-pago?desde=&hasta=` | Monto y cantidad de pagos por método | `200` |
+| `GET` | `/api/reportes/productos-mas-vendidos?desde=&hasta=&limite=10` | Productos ordenados por unidades vendidas | `200` |
+| `GET` | `/api/reportes/stock-bajo` | Productos activos con stock en o por debajo del mínimo | `200` |
+
+- `desde` y `hasta` son fechas `YYYY-MM-DD` inclusivas; si se omiten se usa el día actual.
+- Solo se consideran ventas en estado `Completada`.
+- Un rango invertido (`desde > hasta`) o una fecha con formato inválido responden `400`.
+- `resumen-ventas` devuelve `cantidadVentas`, `subtotal`, `totalDescuentos`,
+  `totalImpuestos`, `total` y `ticketPromedio`.
+- `ventas-por-metodo-pago` ordena por monto descendente.
+- `productos-mas-vendidos` ordena por unidades; `limite` se ajusta entre 1 y 50 (10 por
+  defecto) y `totalVendido` es el importe neto de descuentos, sin impuestos.
+- `stock-bajo` calcula `faltante = stock_minimo - stock_actual` y ordena por stock ascendente.
+
+```bash
+curl "http://localhost:8080/api/reportes/resumen-ventas?desde=2026-12-01&hasta=2026-12-31" \
+  -H "Authorization: Bearer $TOKEN"
+
+curl "http://localhost:8080/api/reportes/productos-mas-vendidos?desde=2026-12-01&hasta=2026-12-31&limite=5" \
+  -H "Authorization: Bearer $TOKEN"
+```
+
+```json
+{
+  "cantidadVentas": 1,
+  "subtotal": 7800.00,
+  "totalDescuentos": 290.00,
+  "totalImpuestos": 0.00,
+  "total": 7510.00,
+  "ticketPromedio": 7510.00
+}
+```
+
 ### Listado paginado
 
 ```bash
@@ -522,7 +564,7 @@ curl -X POST http://localhost:8080/api/productos \
 
 | Código | Causa |
 |---|---|
-| `400` | Validación del DTO, tipo de movimiento o estado de venta inválido, stock insuficiente, venta sin turno abierto, pagos que no suman el total, producto o método de pago inactivo, u otra regla de negocio (`IllegalArgumentException`) |
+| `400` | Validación del DTO, parámetro con formato inválido, rango de fechas inválido, tipo de movimiento o estado de venta inválido, stock insuficiente, venta sin turno abierto, pagos que no suman el total, producto o método de pago inactivo, u otra regla de negocio (`IllegalArgumentException`) |
 | `401` | Credenciales inválidas, token ausente, expirado o inválido |
 | `403` | Usuario autenticado sin el rol requerido o que intenta operar sobre un recurso ajeno |
 | `404` | Producto, categoría, marca, proveedor, cliente, movimiento, turno, método de pago, venta, rol o usuario inexistente |
@@ -562,6 +604,9 @@ y la devuelve en la respuesta. El patrón de log configurado en `application.yam
 - `VentaUseCaseTest`: cálculo de descuentos e impuestos, pagos mixtos, stock insuficiente,
   venta sin turno abierto, producto o método inactivo, entidades inexistentes y producto
   repetido con Mockito.
+- `ResumenVentasTest`: cálculo del ticket promedio y caso sin ventas sin Spring ni base de datos.
+- `ReporteUseCaseTest`: rango de fechas inclusivo, fechas por defecto, rango invertido, límite
+  de productos y delegación de los reportes con Mockito.
 - `SeguridadUseCaseTest`: creación y actualización de usuarios, hashing, email duplicado,
   rol inexistente o inactivo y duplicados de roles con Mockito.
 - `ApiApplicationTests`: verificación de arranque del contexto, aplicación de Liquibase y

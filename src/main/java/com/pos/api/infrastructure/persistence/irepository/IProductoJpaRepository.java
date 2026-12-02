@@ -11,6 +11,7 @@ import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
 
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -57,5 +58,13 @@ public interface IProductoJpaRepository extends JpaRepository<ProductoEntity, UU
     boolean existsByCodigoBarras(String codigoBarras);
     boolean existsBySkuAndProductoIdNot(String  sku, UUID productoId);
     boolean existsByCodigoBarrasAndProductoIdNot(String codigoBarras, UUID productoId);
+
+    @Query("""
+            SELECT p FROM ProductoEntity p
+            WHERE p.estaActivo = TRUE
+              AND p.stockActual <= p.stockMinimo
+            ORDER BY p.stockActual ASC, p.nombre ASC
+            """)
+    List<ProductoEntity> buscarStockBajo();
 
 }
