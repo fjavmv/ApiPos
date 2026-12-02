@@ -9,3 +9,5 @@ databaseChangeLog:
       file: db/changelog/004-create-roles-usuarios.yaml
   - include:
       file: db/changelog/005-create-clientes.yaml
+  - include:
+      file: db/changelog/006-create-turnos-caja.yaml

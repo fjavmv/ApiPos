@@ -2,9 +2,10 @@
 
 API REST para la gestión de un punto de venta (POS). Implementa el CRUD de productos y de los
 catálogos de categorías, marcas y proveedores, el Kardex de inventario (entradas, salidas y
-ajustes de stock), la gestión de clientes y la administración de roles y usuarios con
-autenticación JWT. Incluye listado paginado con búsqueda parcial y búsquedas exactas por SKU,
-código de barras y nombre, con PostgreSQL como base de datos y Liquibase como dueño del esquema.
+ajustes de stock), la gestión de clientes, la caja con apertura y cierre de turnos, y la
+administración de roles y usuarios con autenticación JWT. Incluye listado paginado con búsqueda
+parcial y búsquedas exactas por SKU, código de barras y nombre, con PostgreSQL como base de datos
+y Liquibase como dueño del esquema.
 
 ## Stack
 
@@ -33,8 +34,8 @@ com.pos.api
 - El dominio no depende de Spring ni de JPA.
 - Los casos de uso dependen de puertos de dominio: `IProductoDomainRepositoryPort`,
   `ICategoriaRepositoryPort`, `IMarcaRepositoryPort`, `IProveedorRepositoryPort`,
-  `IClienteRepositoryPort`, `IMovimientoStockRepositoryPort`, `IRolRepositoryPort`,
-  `IUsuarioRepositoryPort` e `IPasswordHasherPort`.
+  `IClienteRepositoryPort`, `IMovimientoStockRepositoryPort`, `ITurnoCajaRepositoryPort`,
+  `IRolRepositoryPort`, `IUsuarioRepositoryPort` e `IPasswordHasherPort`.
 - Los adaptadores de `infrastructure` implementan esos puertos con Spring Data JPA y
   Spring Security (BCrypt).
 - `infrastructure.security` concentra la configuración de seguridad, la generación de JWT y
@@ -375,6 +376,39 @@ curl -X POST http://localhost:8080/api/movimientos-stock \
   }'
 ```
 
+### Caja y turnos
+
+Base: `/api/turnos-caja`
+
+| Método | Ruta | Descripción | Respuestas |
+|---|---|---|---|
+| `POST` | `/api/turnos-caja/abrir` | Abrir un turno para el usuario autenticado | `201`, `400`, `404` |
+| `PUT` | `/api/turnos-caja/{turnoCajaId}/cerrar` | Cerrar el turno con el efectivo contado | `200`, `400`, `403`, `404` |
+| `GET` | `/api/turnos-caja/abierto` | Consultar el turno abierto | `200`, `404` |
+| `GET` | `/api/turnos-caja?estado=&page=0&size=20` | Listar turnos paginados, del más reciente al más antiguo | `200` |
+| `GET` | `/api/turnos-caja/{turnoCajaId}` | Buscar por id | `200`, `404` |
+
+- Solo puede existir **un turno abierto a la vez**; un segundo intento responde `400`.
+- El usuario de apertura se toma del token autenticado, no del cuerpo.
+- Cerrar un turno calcula `diferencia = monto_final_real - monto_final_sistema`.
+- Solo el usuario que abrió el turno o un `Administrador` pueden cerrarlo; otro usuario recibe `403`.
+- Un turno cerrado no se puede volver a cerrar (`400`).
+- `estado` acepta `Abierto` o `Cerrado` sin distinguir mayúsculas.
+- `monto_final_sistema` hoy se calcula solo con el `monto_inicial`; cuando exista el módulo de
+  ventas se sumarán los pagos en efectivo del turno.
+
+```bash
+curl -X POST http://localhost:8080/api/turnos-caja/abrir \
+  -H "Authorization: Bearer $TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"montoInicial": 100.00}'
+
+curl -X PUT http://localhost:8080/api/turnos-caja/$TURNO_ID/cerrar \
+  -H "Authorization: Bearer $TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"montoFinalReal": 90.50}'
+```
+
 ### Listado paginado
 
 ```bash
@@ -437,8 +471,8 @@ curl -X POST http://localhost:8080/api/productos \
 |---|---|
 | `400` | Validación del DTO, tipo de movimiento inválido, stock insuficiente u otra regla de negocio (`IllegalArgumentException`) |
 | `401` | Credenciales inválidas, token ausente, expirado o inválido |
-| `403` | Usuario autenticado sin el rol requerido |
-| `404` | Producto, categoría, marca, proveedor, cliente, movimiento, rol o usuario inexistente |
+| `403` | Usuario autenticado sin el rol requerido o que intenta operar sobre un recurso ajeno |
+| `404` | Producto, categoría, marca, proveedor, cliente, movimiento, turno, rol o usuario inexistente |
 | `409` | SKU, código de barras, nombre, documento fiscal, documento de cliente, email o nombre de rol duplicado, o conflicto de integridad en base de datos |
 | `500` | Error no controlado |
 
@@ -465,6 +499,10 @@ y la devuelve en la respuesta. El patrón de log configurado en `application.yam
   email, duplicados, cliente inexistente y búsqueda por documento con Mockito.
 - `MovimientoStockUseCaseTest`: entradas, salidas, ajustes, stock insuficiente, producto
   inexistente y validación de tipos con Mockito.
+- `TurnoCajaTest`: reglas de apertura y cierre, cálculo de diferencia, montos inválidos y
+  doble cierre sin Spring ni base de datos.
+- `TurnoCajaUseCaseTest`: apertura, turno ya abierto, cierre por el mismo usuario o por un
+  administrador, cierre ajeno (`403`), turno inexistente y filtros con Mockito.
 - `SeguridadUseCaseTest`: creación y actualización de usuarios, hashing, email duplicado,
   rol inexistente o inactivo y duplicados de roles con Mockito.
 - `ApiApplicationTests`: verificación de arranque del contexto, aplicación de Liquibase y

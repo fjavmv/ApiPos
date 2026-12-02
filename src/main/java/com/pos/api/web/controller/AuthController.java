@@ -65,7 +65,7 @@ public class AuthController {
         }
 
         Usuario usuario = usuarioRepository.findByEmail(email)
-                .orElseThrow(() -> new UsuarioNoEncontradoException(null));
+                .orElseThrow(() -> new UsuarioNoEncontradoException(email));
         LoginResponse respuesta = new LoginResponse(
                 jwtService.generar(usuario),
                 "Bearer",

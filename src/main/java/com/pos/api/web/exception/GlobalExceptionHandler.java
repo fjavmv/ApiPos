@@ -1,5 +1,6 @@
 package com.pos.api.web.exception;
 
+import com.pos.api.domain.exception.AccesoDenegadoException;
 import com.pos.api.domain.exception.RecursoDuplicadoException;
 import com.pos.api.domain.exception.RecursoNoEncontradoException;
 import org.springframework.dao.DataIntegrityViolationException;
@@ -50,6 +51,15 @@ public class GlobalExceptionHandler {
         body.put("status", HttpStatus.NOT_FOUND.value());
         body.put("errors", ex.getMessage());
         return ResponseEntity.status(HttpStatus.NOT_FOUND).body(body);
+    }
+
+    /** Operaciones sobre recursos ajenos sin permiso suficiente: responde 403. */
+    @ExceptionHandler(value = {AccesoDenegadoException.class})
+    public ResponseEntity<Map<String, Object>> handleAccesoDenegado(AccesoDenegadoException ex) {
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("status", HttpStatus.FORBIDDEN.value());
+        body.put("errors", ex.getMessage());
+        return ResponseEntity.status(HttpStatus.FORBIDDEN).body(body);
     }
 
     /** Registros duplicados (SKU, código de barras, nombre, documento, email o documento fiscal): responde 409. */
