@@ -37,6 +37,13 @@ security:
 server:
   port: 8080
 
+scalar:
+  enabled: true
+  path: /scalar
+  url: /v3/api-docs
+  page-title: API POS
+  dark-mode: true
+
 management:
   endpoints:
     web:

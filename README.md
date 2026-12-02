@@ -17,6 +17,7 @@ esquema.
 | Autenticación | JWT stateless (HS256) + BCrypt |
 | Base de datos | PostgreSQL 16 |
 | Migraciones | Liquibase |
+| Documentación | springdoc-openapi + Scalar |
 | Build | Maven Wrapper |
 | Virtual threads | Habilitados |
 
@@ -65,8 +66,8 @@ com.pos.api
    ./mvnw spring-boot:run
    ```
 
-3. La API queda disponible en `http://localhost:8080` y la documentación OpenAPI en
-   `http://localhost:8080/swagger-ui.html`. El health check público está en
+3. La API queda disponible en `http://localhost:8080` y la documentación interactiva con Scalar
+   en `http://localhost:8080/scalar`. El health check público está en
    `http://localhost:8080/actuator/health`.
 
 4. Al primer arranque se crean los roles `Administrador` y `Cajero` y un usuario
@@ -597,7 +598,7 @@ curl -X POST http://localhost:8080/api/productos \
 | `415` | `Content-Type` no soportado |
 | `500` | Error no controlado |
 
-La documentación interactiva de OpenAPI está disponible en `/swagger-ui.html` y el documento
+La documentación interactiva está disponible con Scalar en `/scalar` y el documento OpenAPI
 JSON en `/v3/api-docs`. El health check público está en `GET /actuator/health`.
 
 ## Trazabilidad
