@@ -13,3 +13,5 @@ databaseChangeLog:
       file: db/changelog/006-create-turnos-caja.yaml
   - include:
       file: db/changelog/007-create-ventas.yaml
+  - include:
+      file: db/changelog/008-anulacion-ventas.yaml

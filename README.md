@@ -4,7 +4,7 @@ API REST para gestionar un punto de venta (POS): catálogo, inventario, clientes
 ventas con pagos mixtos y reportes. Está pensada para que el backend sea fácil de entender,
 probar y extender.
 
-> **Estado:** MVP `v1.0.0-mvp`. Esquema completo de 13 tablas de negocio y 7 migraciones de Liquibase.
+> **Estado:** MVP `v1.0.0-mvp`. Esquema completo de 13 tablas de negocio y 8 migraciones de Liquibase.
 > Documentación interactiva con **Scalar** en `/scalar` y documento OpenAPI en `/v3/api-docs`.
 
 | Componente | Tecnología |
@@ -53,12 +53,12 @@ comparando el efectivo contado contra el esperado.
 | Clientes | CRUD de clientes con documento único |
 | Seguridad | Usuarios, roles, login JWT y autorización por rol |
 | Caja | Apertura y cierre de turnos, arqueo de efectivo |
-| Ventas | Ticket con detalle, pagos mixtos, impuestos y descuentos |
+| Ventas | Ticket con detalle, pagos mixtos, impuestos, descuentos y anulación auditada |
 | Reportes | Resumen de ventas, medios de pago, más vendidos, stock bajo, cierre y ventas por día |
 
 ### Lo que este MVP **no** hace (todavía)
 
-- No anula ventas ni procesa devoluciones.
+- No procesa devoluciones ni notas de crédito. La anulación solo cambia el estado, repone stock y deja auditoría; el reintegro del pago se gestiona fuera del sistema.
 - No tiene CRUD de métodos de pago (vienen precargados).
 - No exporta reportes a CSV/PDF.
 - No maneja múltiples sucursales ni múltiples cajas físicas.
@@ -358,7 +358,7 @@ Cada `detalle_ventas.subtotal` guarda el neto de descuento **sin** impuesto.
 | Rol | Permisos |
 |---|---|
 | `Administrador` | Todo: catálogos, inventario, clientes, caja, ventas, usuarios, roles y reportes |
-| `Cajero` | Todo el resto de la API: catálogos, inventario, clientes, caja, ventas y consultas. **No** puede administrar usuarios, roles ni ver reportes |
+| `Cajero` | Todo el resto de la API: catálogos, inventario, clientes, caja, ventas y consultas. **No** puede administrar usuarios, roles, ver reportes ni anular ventas |
 
 Rutas restringidas a `Administrador`:
 
@@ -798,6 +798,7 @@ Base: `/api/ventas`
 | Método | Ruta | Descripción | Respuestas |
 |---|---|---|---|
 | `POST` | `/api/ventas` | Registrar una venta completa | `201`, `400`, `404` |
+| `POST` | `/api/ventas/{ventaId}/anular` | Anular una venta de un turno abierto | `200`, `400`, `403`, `404` |
 | `GET` | `/api/ventas?q=&estado=&turnoCajaId=&clienteId=&page=&size=` | Listar ventas | `200` |
 | `GET` | `/api/ventas/{ventaId}` | Buscar por id | `200`, `404` |
 | `GET` | `/api/ventas/ticket/{numeroTicket}` | Buscar por ticket | `200`, `404` |
@@ -819,6 +820,27 @@ Base: `/api/ventas`
 - Se requiere un turno de caja abierto.
 - Si un producto no tiene stock, la venta completa falla (`400`).
 - La venta descuenta stock y registra movimientos `SALIDA` en el Kardex.
+
+#### Anular una venta
+
+```bash
+curl -X POST http://localhost:8080/api/ventas/<VENTA_ID>/anular \
+  -H "Authorization: Bearer $ADMIN" \
+  -H "Content-Type: application/json" \
+  -d '{"motivo": "Cliente devolvió el producto"}'
+```
+
+Reglas:
+
+- Solo un `Administrador` puede anular (`403` en caso contrario).
+- Solo se anulan ventas en estado `Completada`.
+- El turno de la venta debe seguir **abierto**; si ya se cerró, responde `400`.
+- El motivo es obligatorio (`400` si falta).
+- La operación repone el stock y registra una `ENTRADA` en el Kardex con motivo
+  `Anulación TICK-XXXXXX`.
+- No borra la venta, el detalle ni los pagos: conserva el historial y marca
+  `estado = Anulada` con `fechaAnulacion`, `usuarioAnulacionId` y `motivoAnulacion`.
+- Los reportes y el cierre de caja excluyen automáticamente las ventas anuladas.
 
 ### Reportes
 
@@ -921,7 +943,7 @@ docker exec pos-postgres psql -U postgres -d pos_db -c \
 
 - Requiere PostgreSQL levantado (`docker compose up -d`), porque `ApiApplicationTests`
   carga el contexto real y aplica Liquibase.
-- Resultado esperado: **97 pruebas, 0 fallos**.
+- Resultado esperado: **106 pruebas, 0 fallos**.
 
 ### Qué cubre cada prueba
 
@@ -933,8 +955,9 @@ docker exec pos-postgres psql -U postgres -d pos_db -c \
 | `MovimientoStockUseCaseTest` | Entradas, salidas, ajustes, stock insuficiente y tipos |
 | `TurnoCajaTest` | Apertura, cierre, diferencia y montos inválidos |
 | `TurnoCajaUseCaseTest` | Un solo turno abierto, permisos de cierre y efectivo |
-| `VentaTest` | Pagos que suman el total y estados de venta |
+| `VentaTest` | Pagos que suman el total, estados y reglas de anulación |
 | `VentaUseCaseTest` | Impuestos, descuentos, pagos mixtos, stock y turno |
+| `AnularVentaUseCaseTest` | Permisos, turno abierto, reposición de stock, Kardex y auditoría |
 | `ResumenVentasTest` | Ticket promedio y caso sin ventas |
 | `ReporteUseCaseTest` | Rangos, límites, ventas por día y cierre de turno |
 | `SeguridadUseCaseTest` | Usuarios, roles, BCrypt y duplicados |
@@ -956,7 +979,7 @@ curl http://localhost:8080/v3/api-docs
 |---|---|---|
 | `Connection refused` a PostgreSQL | El contenedor no está corriendo | `docker compose up -d` |
 | `password authentication failed` | Credenciales distintas | Revisa `DB_USERNAME` / `DB_PASSWORD` |
-| `Schema-validation: missing table` | Migraciones no aplicadas o base incorrecta | Revisa el arranque; Liquibase debe aplicar `001`–`007` |
+| `Schema-validation: missing table` | Migraciones no aplicadas o base incorrecta | Revisa el arranque; Liquibase debe aplicar `001`–`008` |
 | `Liquibase checksum validation failed` | Se editó un changeset ya aplicado | Crea un changeset nuevo; no edites los aplicados |
 | `/scalar` responde `404` | Proceso viejo sin la dependencia de Scalar | Detén y vuelve a arrancar la app (`./mvnw clean spring-boot:run`) |
 | `/scalar` carga sin estilos | Falta `/scalar/scalar.js` o bloqueo de red | Verifica que `/scalar/scalar.js` responda `200` |
@@ -1063,15 +1086,16 @@ Los releases se marcan con tags, por ejemplo `v1.0.0-mvp`.
 
 ### Estado
 
-- 13 tablas de negocio y 7 migraciones aplicadas desde cero.
-- 97 pruebas unitarias y de contexto.
+- 13 tablas de negocio y 8 migraciones aplicadas desde cero.
+- 106 pruebas unitarias y de contexto.
 - Empaquetado y ejecución con `java -jar` verificados.
 - Documentación interactiva con Scalar.
 - Release `v1.0.0-mvp` sobre `main`.
 
 ### Limitaciones conocidas
 
-- Las ventas no se anulan ni se devuelven.
+- Las ventas se pueden anular solo por un `Administrador` y solo si el turno sigue abierto.
+- La anulación repone stock y deja auditoría, pero no reintegra pagos ni genera notas de crédito.
 - No hay CRUD de métodos de pago.
 - No hay exportación de reportes.
 - Una sola caja física (un turno abierto a la vez).
@@ -1081,7 +1105,7 @@ Los releases se marcan con tags, por ejemplo `v1.0.0-mvp`.
 
 ### Próximos pasos sugeridos
 
-1. Anulación y devolución de ventas.
+1. Devolución de pagos y notas de crédito.
 2. CRUD de métodos de pago.
 3. Exportación CSV de reportes.
 4. Pruebas de integración con Testcontainers.

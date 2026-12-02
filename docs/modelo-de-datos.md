@@ -5,7 +5,7 @@ equipo pueda entender **qué guarda cada tabla, por qué existe y cómo se relac
 tener que leer todo el código.
 
 > **Motor:** PostgreSQL 16 · **Base:** `pos_db` · **Migraciones:** Liquibase
-> **Estado:** MVP `v1.0.0-mvp` · **Tablas de negocio:** 13 · **Changesets:** 7
+> **Estado:** MVP `v1.0.0-mvp` · **Tablas de negocio:** 13 · **Changesets:** 8
 
 Documento relacionado: [`README.md`](../README.md).
 
@@ -90,8 +90,9 @@ Venta     → genera Movimientos_Stock de tipo SALIDA
 |---|---|
 | `categorias`, `marcas`, `proveedores`, `productos`, `clientes`, `roles`, `usuarios`, `metodos_pago` | `movimientos_stock`, `turnos_caja`, `ventas`, `detalle_ventas`, `pagos` |
 
-Las tablas sin `esta_activo` son históricas o transaccionales. Para “anular” una venta se
-usaría `ventas.estado = 'Anulada'` (todavía no implementado).
+Las tablas sin `esta_activo` son históricas o transaccionales. La anulación de una venta no
+borra nada: cambia `ventas.estado` a `Anulada`, repone stock y registra una `ENTRADA` en el
+Kardex mediante un caso de uso transaccional.
 
 ---
 
@@ -388,13 +389,21 @@ Cabecera del ticket.
 | `total_descuentos` | `numeric(10,2)` | No | — | `>= 0` | Suma de descuentos |
 | `total` | `numeric(10,2)` | No | — | `>= 0` | Total final |
 | `estado` | `varchar(20)` | No | — | CHECK | `Completada`, `Anulada` o `Pendiente` |
+| `fecha_anulacion` | `timestamp` | Sí | — | — | Cuándo se anuló |
+| `usuario_anulacion_id` | `uuid` | Sí | — | FK → `usuarios` | Administrador que anuló |
+| `motivo_anulacion` | `varchar(255)` | Sí | — | — | Motivo de la anulación |
 | `fecha_alta` | `timestamp` | No | — | — | Fecha de creación |
 | `ultima_actualizacion` | `timestamp` | No | — | — | Última modificación |
 
 **Índices:** PK, `ventas_numero_ticket_key` (UNIQUE), `idx_ventas_fecha`,
-`idx_ventas_cliente`, `idx_ventas_turno`, `idx_ventas_estado`.
+`idx_ventas_cliente`, `idx_ventas_turno`, `idx_ventas_estado`,
+`idx_ventas_usuario_anulacion`.
 
-**Restricciones:** `ck_ventas_estado` y `ck_ventas_montos` (montos no negativos).
+**Restricciones:**
+- `ck_ventas_estado`: estados permitidos.
+- `ck_ventas_montos`: montos no negativos.
+- `ck_ventas_anulacion`: si `estado = 'Anulada'`, exige `fecha_anulacion`,
+  `usuario_anulacion_id` y `motivo_anulacion` no nulos.
 
 **Numeración:** `numero_ticket` se genera con la secuencia `venta_ticket_seq` y el formato
 `TICK-%06d`. La secuencia evita colisiones concurrentes.
@@ -402,6 +411,11 @@ Cabecera del ticket.
 **Importante:** el nombre y el documento del cliente **no** se guardan en `ventas`; se leen
 del cliente actual al consultar la venta. Si el cliente cambia de nombre, el ticket mostrará
 el nombre nuevo. Solo se congela el `cliente_id`.
+
+**Anulación:** solo un `Administrador` puede anular una venta y únicamente si el turno sigue
+abierto. La venta no se borra: se marca `Anulada` y se guardan `fecha_anulacion`,
+`usuario_anulacion_id` y `motivo_anulacion`. El stock se repone y se registra una `ENTRADA`
+en `movimientos_stock`.
 
 #### `detalle_ventas`
 
@@ -508,6 +522,22 @@ JOIN productos p      ON p.producto_id = d.producto_id
 WHERE v.numero_ticket = 'TICK-000001';
 ```
 
+### 7.1 Anulación de una venta
+
+La anulación también es transaccional:
+
+1. Bloquea la venta con `SELECT ... FOR UPDATE`.
+2. Valida que el usuario sea `Administrador`.
+3. Valida que el turno de la venta siga en estado `Abierto`.
+4. Valida que la venta esté `Completada` y que tenga motivo.
+5. Marca la venta como `Anulada` y guarda fecha, usuario y motivo.
+6. Bloquea cada producto vendido y le repone la cantidad.
+7. Inserta un movimiento `ENTRADA` en el Kardex con motivo `Anulación TICK-XXXXXX`.
+8. Si algo falla, hace **rollback** completo.
+
+Los pagos y el detalle originales se conservan. Los reportes y el cierre de caja excluyen
+las ventas `Anulada` porque solo suman `Completada`.
+
 ---
 
 ## 8. Migraciones de Liquibase
@@ -524,9 +554,10 @@ El esquema se crea desde cero al arrancar la aplicación. Los changesets viven e
 | `005-create-clientes` | `clientes` e índice por nombre |
 | `006-create-turnos-caja` | `turnos_caja`, FKs, checks, índices y unique parcial de turno abierto |
 | `007-create-ventas` | Secuencia de tickets, `metodos_pago`, `ventas`, `detalle_ventas`, `pagos`, FKs, índices, checks y métodos de pago iniciales |
+| `008-anulacion-ventas` | Columnas de auditoría de anulación en `ventas`, FK a usuarios, índice y check |
 
 **Nunca edites un changeset ya aplicado.** Liquibase guarda checksums y fallará al
-arrancar. Para cambiar algo, crea un changeset nuevo (`008-...`).
+arrancar. Para cambiar algo, crea un changeset nuevo (`009-...`).
 
 ---
 
@@ -622,6 +653,21 @@ WHERE producto_id = '<UUID>'
 ORDER BY fecha_alta DESC;
 ```
 
+### Ventas anuladas
+
+```sql
+SELECT v.numero_ticket,
+       v.fecha_venta,
+       v.total,
+       v.fecha_anulacion,
+       u.nombre AS anulada_por,
+       v.motivo_anulacion
+FROM ventas v
+JOIN usuarios u ON u.usuario_id = v.usuario_anulacion_id
+WHERE v.estado = 'Anulada'
+ORDER BY v.fecha_anulacion DESC;
+```
+
 ### Ventas por cliente
 
 ```sql
@@ -647,7 +693,7 @@ GROUP BY estado;  -- debe devolver 0 o 1 fila con count = 1
 ## 11. Cómo cambiar el esquema
 
 1. Crea un archivo nuevo en `src/main/resources/db/changelog/`, por ejemplo
-   `008-agregar-campo.yaml`.
+   `009-agregar-campo.yaml`.
 2. Usa un `id` nuevo y único.
 3. Agrega el `include` al final de `db.changelog-master.yaml`.
 4. Arranca la aplicación: Liquibase aplica el cambio.
@@ -659,7 +705,7 @@ Ejemplo:
 ```yaml
 databaseChangeLog:
   - changeSet:
-      id: 008-agregar-campo-ejemplo
+      id: 009-agregar-campo-ejemplo
       author: javier
       changes:
         - addColumn:

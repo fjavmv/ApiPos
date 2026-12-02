@@ -4,6 +4,8 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
 import java.math.BigDecimal;
+import java.time.LocalDateTime;
+import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -68,5 +70,44 @@ class VentaTest {
         assertEquals(EstadoVenta.PENDIENTE, EstadoVenta.from("Pendiente"));
         assertNull(EstadoVenta.from(" "));
         assertThrows(IllegalArgumentException.class, () -> EstadoVenta.from("cancelada"));
+    }
+
+    @Test
+    @DisplayName("Una venta completada se anula con usuario, motivo y fecha")
+    void deberiaAnularVentaCompletada() {
+        Venta venta = new Venta();
+        venta.setEstado(EstadoVenta.COMPLETADA);
+        UUID usuarioId = UUID.randomUUID();
+        LocalDateTime fecha = LocalDateTime.now();
+
+        venta.anular(usuarioId, "  Cliente devolvió el producto  ", fecha);
+
+        assertEquals(EstadoVenta.ANULADA, venta.getEstado());
+        assertEquals(usuarioId, venta.getUsuarioAnulacionId());
+        assertEquals("Cliente devolvió el producto", venta.getMotivoAnulacion());
+        assertEquals(fecha, venta.getFechaAnulacion());
+    }
+
+    @Test
+    @DisplayName("Una venta no se puede anular dos veces")
+    void deberiaRechazarDobleAnulacion() {
+        Venta venta = new Venta();
+        venta.setEstado(EstadoVenta.COMPLETADA);
+        venta.anular(UUID.randomUUID(), "Primera anulación", LocalDateTime.now());
+
+        assertThrows(IllegalArgumentException.class,
+                () -> venta.anular(UUID.randomUUID(), "Segunda anulación", LocalDateTime.now()));
+        assertEquals("Primera anulación", venta.getMotivoAnulacion());
+    }
+
+    @Test
+    @DisplayName("Anular exige motivo")
+    void deberiaRechazarAnulacionSinMotivo() {
+        Venta venta = new Venta();
+        venta.setEstado(EstadoVenta.COMPLETADA);
+
+        assertThrows(IllegalArgumentException.class,
+                () -> venta.anular(UUID.randomUUID(), "   ", LocalDateTime.now()));
+        assertEquals(EstadoVenta.COMPLETADA, venta.getEstado());
     }
 }

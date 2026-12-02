@@ -8,7 +8,7 @@ import java.util.UUID;
 
 /**
  * Modelo de dominio de una venta con su detalle y sus pagos.
- * Es inmutable una vez registrada: no se actualiza ni se elimina por API.
+ * El detalle y los pagos son inmutables; la venta solo puede anularse con auditoría.
  */
 public class Venta extends BaseDomain {
     private UUID ventaId;
@@ -25,6 +25,9 @@ public class Venta extends BaseDomain {
     private BigDecimal totalDescuentos;
     private BigDecimal total;
     private EstadoVenta estado;
+    private LocalDateTime fechaAnulacion;
+    private UUID usuarioAnulacionId;
+    private String motivoAnulacion;
     private List<DetalleVenta> detalles = new ArrayList<>();
     private List<Pago> pagos = new ArrayList<>();
 
@@ -58,6 +61,35 @@ public class Venta extends BaseDomain {
             throw new IllegalArgumentException(
                     "Los pagos deben sumar exactamente el total de la venta: " + total);
         }
+    }
+
+    /**
+     * Anula una venta completada y registra la auditoría.
+     * Solo se permite una vez y exige motivo.
+     *
+     * @throws IllegalArgumentException si la venta ya está anulada, no está completada
+     *                                  o falta el motivo o el usuario
+     */
+    public void anular(UUID usuarioAnulacionId, String motivo, LocalDateTime fechaAnulacion) {
+        if (estado == EstadoVenta.ANULADA) {
+            throw new IllegalArgumentException("La venta ya está anulada.");
+        }
+        if (estado != EstadoVenta.COMPLETADA) {
+            throw new IllegalArgumentException("Solo se pueden anular ventas completadas.");
+        }
+        if (usuarioAnulacionId == null) {
+            throw new IllegalArgumentException("El usuario de anulación es obligatorio.");
+        }
+        if (motivo == null || motivo.isBlank()) {
+            throw new IllegalArgumentException("El motivo de anulación es obligatorio.");
+        }
+        if (fechaAnulacion == null) {
+            throw new IllegalArgumentException("La fecha de anulación es obligatoria.");
+        }
+        this.estado = EstadoVenta.ANULADA;
+        this.usuarioAnulacionId = usuarioAnulacionId;
+        this.motivoAnulacion = motivo.trim();
+        this.fechaAnulacion = fechaAnulacion;
     }
 
     public UUID getVentaId() {
@@ -170,6 +202,30 @@ public class Venta extends BaseDomain {
 
     public void setEstado(EstadoVenta estado) {
         this.estado = estado;
+    }
+
+    public LocalDateTime getFechaAnulacion() {
+        return fechaAnulacion;
+    }
+
+    public void setFechaAnulacion(LocalDateTime fechaAnulacion) {
+        this.fechaAnulacion = fechaAnulacion;
+    }
+
+    public UUID getUsuarioAnulacionId() {
+        return usuarioAnulacionId;
+    }
+
+    public void setUsuarioAnulacionId(UUID usuarioAnulacionId) {
+        this.usuarioAnulacionId = usuarioAnulacionId;
+    }
+
+    public String getMotivoAnulacion() {
+        return motivoAnulacion;
+    }
+
+    public void setMotivoAnulacion(String motivoAnulacion) {
+        this.motivoAnulacion = motivoAnulacion;
     }
 
     public List<DetalleVenta> getDetalles() {

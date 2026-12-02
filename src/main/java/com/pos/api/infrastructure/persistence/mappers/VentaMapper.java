@@ -7,6 +7,7 @@ import com.pos.api.domain.model.Venta;
 import com.pos.api.infrastructure.persistence.entity.*;
 import org.springframework.stereotype.Component;
 
+import java.time.LocalDateTime;
 import java.util.UUID;
 
 /**
@@ -39,6 +40,11 @@ public class VentaMapper {
         domain.setTotalDescuentos(entity.getTotalDescuentos());
         domain.setTotal(entity.getTotal());
         domain.setEstado(EstadoVenta.from(entity.getEstado()));
+        domain.setFechaAnulacion(entity.getFechaAnulacion());
+        domain.setUsuarioAnulacionId(entity.getUsuarioAnulacion() == null
+                ? null
+                : entity.getUsuarioAnulacion().getUsuarioId());
+        domain.setMotivoAnulacion(entity.getMotivoAnulacion());
         domain.setFechaAlta(entity.getFechaAlta());
         domain.setUltimaActualizacion(entity.getUltimaActualizacion());
         return domain;
@@ -53,6 +59,17 @@ public class VentaMapper {
         entity.getDetalles().forEach(detalle -> domain.agregarDetalle(toDomain(detalle, entity.getVentaId())));
         entity.getPagos().forEach(pago -> domain.agregarPago(toDomain(pago, entity.getVentaId())));
         return domain;
+    }
+
+    /** Aplica los datos de auditoría de la anulación sobre una entidad gestionada. */
+    public void aplicarAnulacion(VentaEntity entity,
+                                 UUID usuarioAnulacionId,
+                                 String motivo,
+                                 LocalDateTime fechaAnulacion) {
+        entity.setEstado(EstadoVenta.ANULADA.getValor());
+        entity.setUsuarioAnulacion(referenciaUsuario(usuarioAnulacionId));
+        entity.setMotivoAnulacion(motivo);
+        entity.setFechaAnulacion(fechaAnulacion);
     }
 
     /** Convierte el agregado completo en entidad, enlazando el detalle y los pagos. */
@@ -72,6 +89,9 @@ public class VentaMapper {
         entity.setTotalDescuentos(domain.getTotalDescuentos());
         entity.setTotal(domain.getTotal());
         entity.setEstado(domain.getEstado() == null ? null : domain.getEstado().getValor());
+        entity.setFechaAnulacion(domain.getFechaAnulacion());
+        entity.setUsuarioAnulacion(referenciaUsuario(domain.getUsuarioAnulacionId()));
+        entity.setMotivoAnulacion(domain.getMotivoAnulacion());
         domain.getDetalles().forEach(detalle -> {
             DetalleVentaEntity detalleEntity = toEntity(detalle);
             detalleEntity.setVenta(entity);
