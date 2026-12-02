@@ -169,4 +169,85 @@ public class ProductoTest {
 
         assertEquals(7, producto.getStockActual());
     }
+
+    @Test
+    @DisplayName("""
+            Escenario: Sumar unidades al stock disponible
+              Dado que el producto tiene un stock actual de 10
+              Cuando se agregan 5 unidades
+              Entonces el stock actual debe quedar en 15
+            """)
+    void deberiaAgregarStockCuandoCantidadEsValida() {
+        Producto producto = new Producto();
+        producto.setStockActual(10);
+
+        producto.agregarStock(5);
+
+        assertEquals(15, producto.getStockActual());
+    }
+
+    @Test
+    @DisplayName("""
+            Escenario: Sumar unidades cuando el stock actual es nulo
+              Dado que el producto no tiene stock registrado
+              Cuando se agregan 4 unidades
+              Entonces el stock actual debe quedar en 4
+            """)
+    void deberiaAgregarStockCuandoStockActualEsNulo() {
+        Producto producto = new Producto();
+        producto.setStockActual(null);
+
+        producto.agregarStock(4);
+
+        assertEquals(4, producto.getStockActual());
+    }
+
+    @Test
+    @DisplayName("""
+            Escenario: Rechazar suma de cero o cantidades negativas
+              Dado que el producto tiene un stock actual de 10
+              Cuando se intenta agregar 0 o -1 unidades
+              Entonces se debe lanzar IllegalArgumentException
+              Y el stock actual debe mantenerse en 10
+            """)
+    void deberiaRechazarAgregarStockNoPositivo() {
+        Producto producto = new Producto();
+        producto.setStockActual(10);
+
+        assertThrows(IllegalArgumentException.class, () -> producto.agregarStock(0));
+        assertThrows(IllegalArgumentException.class, () -> producto.agregarStock(-1));
+        assertEquals(10, producto.getStockActual());
+    }
+
+    @Test
+    @DisplayName("""
+            Escenario: Ajustar el stock al valor contado
+              Dado que el producto tiene un stock actual de 10
+              Cuando se ajusta el stock a 3
+              Entonces el stock actual debe quedar en 3
+            """)
+    void deberiaAjustarStockAlValorContado() {
+        Producto producto = new Producto();
+        producto.setStockActual(10);
+
+        producto.ajustarStock(3);
+
+        assertEquals(3, producto.getStockActual());
+    }
+
+    @Test
+    @DisplayName("""
+            Escenario: Rechazar ajuste con cantidad negativa
+              Dado que el producto tiene un stock actual de 10
+              Cuando se ajusta el stock a -1
+              Entonces se debe lanzar IllegalArgumentException
+              Y el stock actual debe mantenerse en 10
+            """)
+    void deberiaRechazarAjusteNegativo() {
+        Producto producto = new Producto();
+        producto.setStockActual(10);
+
+        assertThrows(IllegalArgumentException.class, () -> producto.ajustarStock(-1));
+        assertEquals(10, producto.getStockActual());
+    }
 }

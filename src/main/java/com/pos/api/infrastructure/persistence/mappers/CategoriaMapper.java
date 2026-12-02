@@ -28,7 +28,9 @@ public class CategoriaMapper {
         entity.setCategoriaId(domain.getCategoriaId());
         entity.setNombre(domain.getNombre());
         entity.setEstaActivo(domain.getEstaActivo());
-        return  entity;
+        entity.setFechaAlta(domain.getFechaAlta());
+        entity.setUltimaActualizacion(domain.getUltimaActualizacion());
+        return entity;
     }
 
 

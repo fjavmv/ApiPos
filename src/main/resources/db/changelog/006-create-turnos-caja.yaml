@@ -1,0 +1,66 @@
+databaseChangeLog:
+  - changeSet:
+      id: 006-create-turnos-caja
+      author: javier
+      comment: >
+        Caja y turnos. Un solo turno abierto a la vez; monto_final_sistema se completará
+        con los pagos en efectivo cuando exista el módulo de ventas.
+      changes:
+        - createTable:
+            tableName: turnos_caja
+            columns:
+              - column: { name: turno_caja_id, type: uuid, constraints: { primaryKey: true, nullable: false } }
+              - column: { name: usuario_apertura_id, type: uuid, constraints: { nullable: false } }
+              - column: { name: fecha_apertura, type: timestamp, constraints: { nullable: false } }
+              - column: { name: monto_inicial, type: "decimal(10,2)", constraints: { nullable: false } }
+              - column: { name: fecha_cierre, type: timestamp }
+              - column: { name: monto_final_sistema, type: "decimal(10,2)" }
+              - column: { name: monto_final_real, type: "decimal(10,2)" }
+              - column: { name: diferencia, type: "decimal(10,2)" }
+              - column: { name: estado, type: varchar(20), constraints: { nullable: false } }
+              - column: { name: fecha_alta, type: timestamp, constraints: { nullable: false } }
+              - column: { name: ultima_actualizacion, type: timestamp, constraints: { nullable: false } }
+
+        - addForeignKeyConstraint:
+            baseTableName: turnos_caja
+            baseColumnNames: usuario_apertura_id
+            referencedTableName: usuarios
+            referencedColumnNames: usuario_id
+            constraintName: fk_turnos_caja_usuario_apertura
+
+        - createIndex:
+            tableName: turnos_caja
+            indexName: idx_turnos_caja_usuario
+            columns:
+              - column:
+                  name: usuario_apertura_id
+        - createIndex:
+            tableName: turnos_caja
+            indexName: idx_turnos_caja_estado
+            columns:
+              - column:
+                  name: estado
+        - createIndex:
+            tableName: turnos_caja
+            indexName: idx_turnos_caja_fecha_apertura
+            columns:
+              - column:
+                  name: fecha_apertura
+
+        - sql:
+            comment: Garantiza un único turno abierto (una sola caja física).
+            sql: CREATE UNIQUE INDEX idx_turnos_caja_abierto ON turnos_caja (estado) WHERE estado = 'Abierto'
+            rollback: DROP INDEX idx_turnos_caja_abierto
+
+        - sql:
+            sql: ALTER TABLE turnos_caja ADD CONSTRAINT ck_turnos_caja_estado CHECK (estado IN ('Abierto', 'Cerrado'))
+            rollback: ALTER TABLE turnos_caja DROP CONSTRAINT ck_turnos_caja_estado
+
+        - sql:
+            sql: >
+              ALTER TABLE turnos_caja ADD CONSTRAINT ck_turnos_caja_montos CHECK (
+                monto_inicial >= 0
+                AND (monto_final_sistema IS NULL OR monto_final_sistema >= 0)
+                AND (monto_final_real IS NULL OR monto_final_real >= 0)
+              )
+            rollback: ALTER TABLE turnos_caja DROP CONSTRAINT ck_turnos_caja_montos

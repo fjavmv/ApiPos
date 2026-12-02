@@ -1,0 +1,48 @@
+databaseChangeLog:
+  - changeSet:
+      id: 004-create-roles-usuarios
+      author: javier
+      comment: Módulo de usuarios y seguridad. Incluye la FK pendiente de movimientos_stock.usuario_id.
+      changes:
+        - createTable:
+            tableName: roles
+            columns:
+              - column: { name: rol_id, type: uuid, constraints: { primaryKey: true, nullable: false } }
+              - column: { name: nombre, type: varchar(50), constraints: { nullable: false, unique: true } }
+              - column: { name: esta_activo, type: boolean, constraints: { nullable: false }, defaultValueBoolean: true }
+              - column: { name: fecha_alta, type: timestamp, constraints: { nullable: false } }
+              - column: { name: ultima_actualizacion, type: timestamp, constraints: { nullable: false } }
+
+        - createTable:
+            tableName: usuarios
+            columns:
+              - column: { name: usuario_id, type: uuid, constraints: { primaryKey: true, nullable: false } }
+              - column: { name: nombre, type: varchar(100), constraints: { nullable: false } }
+              - column: { name: email, type: varchar(100), constraints: { nullable: false, unique: true } }
+              - column: { name: password_hash, type: varchar(255), constraints: { nullable: false } }
+              - column: { name: pin, type: varchar(10) }
+              - column: { name: rol_id, type: uuid }
+              - column: { name: esta_activo, type: boolean, constraints: { nullable: false }, defaultValueBoolean: true }
+              - column: { name: fecha_alta, type: timestamp, constraints: { nullable: false } }
+              - column: { name: ultima_actualizacion, type: timestamp, constraints: { nullable: false } }
+
+        - addForeignKeyConstraint:
+            baseTableName: usuarios
+            baseColumnNames: rol_id
+            referencedTableName: roles
+            referencedColumnNames: rol_id
+            constraintName: fk_usuarios_rol
+
+        - createIndex:
+            tableName: usuarios
+            indexName: idx_usuarios_rol
+            columns:
+              - column:
+                  name: rol_id
+
+        - addForeignKeyConstraint:
+            baseTableName: movimientos_stock
+            baseColumnNames: usuario_id
+            referencedTableName: usuarios
+            referencedColumnNames: usuario_id
+            constraintName: fk_movimientos_stock_usuario
