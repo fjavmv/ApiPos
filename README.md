@@ -4,7 +4,10 @@ API REST para gestionar un punto de venta (POS): catálogo, inventario, clientes
 ventas con pagos mixtos y reportes. Está pensada para que el backend sea fácil de entender,
 probar y extender.
 
-> **Estado:** MVP `v1.0.2-mvp`. Esquema completo de 13 tablas de negocio y 8 migraciones de Liquibase.
+> **Estado:** MVP `v1.0.3-mvp` (API `1.0.2`). Esquema completo de 13 tablas de negocio y 8 migraciones de Liquibase.
+>
+> Historial de versiones: [`CHANGELOG.md`](CHANGELOG.md) ·
+> Estado y pendientes: [`docs/estado-y-pendientes.md`](docs/estado-y-pendientes.md)
 > Documentación interactiva con **Scalar** en `/scalar` y documento OpenAPI en `/v3/api-docs`.
 
 | Componente | Tecnología |
@@ -1105,8 +1108,10 @@ Los releases se marcan con tags, por ejemplo `v1.0.2-mvp`.
 - 106 pruebas unitarias y de contexto.
 - Empaquetado y ejecución con `java -jar` verificados.
 - Documentación interactiva con Scalar.
-- Release `v1.0.2-mvp` sobre `main`.
-- Tags: `v1.0.0-mvp` (MVP), `v1.0.1-mvp` (documentación) y `v1.0.2-mvp` (anulación de ventas).
+- Release `v1.0.3-mvp` (documentación) sobre `main`; API `1.0.2`.
+- Tags: `v1.0.0-mvp` (MVP), `v1.0.1-mvp` (documentación), `v1.0.2-mvp` (anulación de ventas) y `v1.0.3-mvp` (documentación).
+- Historial detallado en [`CHANGELOG.md`](CHANGELOG.md) y pendientes en
+  [`docs/estado-y-pendientes.md`](docs/estado-y-pendientes.md).
 
 ### Limitaciones conocidas
 

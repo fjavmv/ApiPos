@@ -5,7 +5,7 @@ equipo pueda entender **qué guarda cada tabla, por qué existe y cómo se relac
 tener que leer todo el código.
 
 > **Motor:** PostgreSQL 16 · **Base:** `pos_db` · **Migraciones:** Liquibase
-> **Estado:** MVP `v1.0.2-mvp` · **Tablas de negocio:** 13 · **Changesets:** 8
+> **Estado:** MVP `v1.0.3-mvp` (API `1.0.2`) · **Tablas de negocio:** 13 · **Changesets:** 8
 
 Documento relacionado: [`README.md`](../README.md).
 
