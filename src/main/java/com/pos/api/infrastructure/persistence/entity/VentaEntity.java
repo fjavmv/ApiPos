@@ -10,7 +10,7 @@ import java.util.UUID;
 
 /**
  * Entidad JPA de la tabla {@code ventas}.
- * El detalle y los pagos se guardan en cascada porque la venta es un agregado inmutable.
+ * El detalle y los pagos se guardan en cascada; la venta solo cambia de estado al anularse.
  */
 @Entity
 @Table(name = "ventas")
@@ -52,6 +52,16 @@ public class VentaEntity extends AuditableEntity {
 
     @Column(nullable = false, length = 20)
     private String estado;
+
+    @Column(name = "fecha_anulacion")
+    private LocalDateTime fechaAnulacion;
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "usuario_anulacion_id")
+    private UsuarioEntity usuarioAnulacion;
+
+    @Column(name = "motivo_anulacion", length = 255)
+    private String motivoAnulacion;
 
     @OneToMany(mappedBy = "venta", cascade = CascadeType.ALL, orphanRemoval = true)
     private List<DetalleVentaEntity> detalles = new ArrayList<>();
@@ -145,6 +155,30 @@ public class VentaEntity extends AuditableEntity {
 
     public void setEstado(String estado) {
         this.estado = estado;
+    }
+
+    public LocalDateTime getFechaAnulacion() {
+        return fechaAnulacion;
+    }
+
+    public void setFechaAnulacion(LocalDateTime fechaAnulacion) {
+        this.fechaAnulacion = fechaAnulacion;
+    }
+
+    public UsuarioEntity getUsuarioAnulacion() {
+        return usuarioAnulacion;
+    }
+
+    public void setUsuarioAnulacion(UsuarioEntity usuarioAnulacion) {
+        this.usuarioAnulacion = usuarioAnulacion;
+    }
+
+    public String getMotivoAnulacion() {
+        return motivoAnulacion;
+    }
+
+    public void setMotivoAnulacion(String motivoAnulacion) {
+        this.motivoAnulacion = motivoAnulacion;
     }
 
     public List<DetalleVentaEntity> getDetalles() {

@@ -1,0 +1,40 @@
+databaseChangeLog:
+  - changeSet:
+      id: 008-anulacion-ventas
+      author: javier
+      comment: >
+        Auditoría de anulación de ventas. Solo un administrador puede anular y
+        únicamente ventas de un turno de caja abierto.
+      changes:
+        - addColumn:
+            tableName: ventas
+            columns:
+              - column: { name: fecha_anulacion, type: timestamp }
+              - column: { name: usuario_anulacion_id, type: uuid }
+              - column: { name: motivo_anulacion, type: varchar(255) }
+
+        - addForeignKeyConstraint:
+            baseTableName: ventas
+            baseColumnNames: usuario_anulacion_id
+            referencedTableName: usuarios
+            referencedColumnNames: usuario_id
+            constraintName: fk_ventas_usuario_anulacion
+
+        - createIndex:
+            tableName: ventas
+            indexName: idx_ventas_usuario_anulacion
+            columns:
+              - column:
+                  name: usuario_anulacion_id
+
+        - sql:
+            comment: Una venta anulada debe registrar fecha, usuario y motivo.
+            sql: >
+              ALTER TABLE ventas ADD CONSTRAINT ck_ventas_anulacion CHECK (
+                estado <> 'Anulada' OR (
+                  fecha_anulacion IS NOT NULL
+                  AND usuario_anulacion_id IS NOT NULL
+                  AND motivo_anulacion IS NOT NULL
+                )
+              )
+            rollback: ALTER TABLE ventas DROP CONSTRAINT ck_ventas_anulacion
