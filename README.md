@@ -2,15 +2,17 @@
 
 API REST para la gestión de un punto de venta (POS). Implementa el CRUD de productos y de los
 catálogos de categorías, marcas y proveedores, el Kardex de inventario (entradas, salidas y
-ajustes de stock), listado paginado con búsqueda parcial y búsquedas exactas por SKU, código
-de barras y nombre, con PostgreSQL como base de datos y Liquibase como dueño del esquema.
+ajustes de stock), y la gestión de roles y usuarios con autenticación JWT. Incluye listado
+paginado con búsqueda parcial y búsquedas exactas por SKU, código de barras y nombre, con
+PostgreSQL como base de datos y Liquibase como dueño del esquema.
 
 ## Stack
 
 | Componente | Versión / tecnología |
 |---|---|
 | Java | 25 |
-| Spring Boot | 4.2.0 (Web MVC, Data JPA, Validation) |
+| Spring Boot | 4.2.0 (Web MVC, Data JPA, Validation, Security) |
+| Autenticación | JWT stateless (HS256) + BCrypt |
 | Base de datos | PostgreSQL 16 |
 | Migraciones | Liquibase |
 | Build | Maven Wrapper |
@@ -30,9 +32,13 @@ com.pos.api
 
 - El dominio no depende de Spring ni de JPA.
 - Los casos de uso dependen de puertos de dominio: `IProductoDomainRepositoryPort`,
-  `ICategoriaRepositoryPort`, `IMarcaRepositoryPort`, `IProveedorRepositoryPort` e
-  `IMovimientoStockRepositoryPort`.
-- Los adaptadores de `infrastructure` implementan esos puertos con Spring Data JPA.
+  `ICategoriaRepositoryPort`, `IMarcaRepositoryPort`, `IProveedorRepositoryPort`,
+  `IMovimientoStockRepositoryPort`, `IRolRepositoryPort`, `IUsuarioRepositoryPort` e
+  `IPasswordHasherPort`.
+- Los adaptadores de `infrastructure` implementan esos puertos con Spring Data JPA y
+  Spring Security (BCrypt).
+- `infrastructure.security` concentra la configuración de seguridad, la generación de JWT y
+  el bootstrap de roles y del administrador inicial.
 
 ## Requisitos
 
@@ -59,6 +65,18 @@ com.pos.api
 3. La API queda disponible en `http://localhost:8080` y la documentación OpenAPI en
    `http://localhost:8080/swagger-ui.html`.
 
+4. Al primer arranque se crean los roles `Administrador` y `Cajero` y un usuario
+   administrador (`admin@pos.local` / `admin123` por defecto). Cambia estas credenciales en
+   producción con las variables de entorno de la sección siguiente.
+
+```bash
+TOKEN=$(curl -s -X POST http://localhost:8080/api/auth/login \
+  -H "Content-Type: application/json" \
+  -d '{"email":"admin@pos.local","password":"admin123"}' | jq -r .token)
+
+curl http://localhost:8080/api/productos -H "Authorization: Bearer $TOKEN"
+```
+
 ### Configuración
 
 La conexión se define en `src/main/resources/application.yaml` y puede sobreescribirse con
@@ -68,6 +86,11 @@ variables de entorno:
 |---|---|
 | `DB_USERNAME` | `postgres` |
 | `DB_PASSWORD` | `postgres` |
+| `JWT_SECRET` | Clave de desarrollo de 32+ bytes (cámbiala en producción) |
+| `JWT_EXPIRATION_MINUTES` | `480` |
+| `ADMIN_NOMBRE` | `Administrador` |
+| `ADMIN_EMAIL` | `admin@pos.local` |
+| `ADMIN_PASSWORD` | `admin123` |
 
 - `spring.jpa.hibernate.ddl-auto=validate`: Hibernate solo valida el esquema, no lo modifica.
 - Los cambios de esquema se agregan como changesets de Liquibase en
@@ -154,6 +177,77 @@ docker exec pos-postgres psql -U postgres -d pos_db -c \
 
 ## Endpoints
 
+Salvo `POST /api/auth/login`, la documentación OpenAPI y las peticiones `OPTIONS`, todos los
+endpoints exigen la cabecera `Authorization: Bearer <token>`. Los recursos `/api/roles/**` y
+`/api/usuarios/**` requieren el rol `Administrador`.
+
+### Autenticación
+
+Base: `/api/auth`
+
+| Método | Ruta | Descripción | Respuestas |
+|---|---|---|---|
+| `POST` | `/api/auth/login` | Validar email y contraseña y emitir un JWT | `200`, `400`, `401` |
+
+```bash
+curl -X POST http://localhost:8080/api/auth/login \
+  -H "Content-Type: application/json" \
+  -d '{"email":"admin@pos.local","password":"admin123"}'
+```
+
+```json
+{
+  "token": "eyJhbGciOiJIUzI1NiJ9...",
+  "tipo": "Bearer",
+  "expiraEnSegundos": 28800,
+  "usuarioId": "fa0be86a-f810-4e1c-8c1e-cf38ae105d55",
+  "nombre": "Administrador",
+  "email": "admin@pos.local",
+  "rol": "Administrador"
+}
+```
+
+- El token es stateless y se valida en cada petición; no hay sesión ni cookie.
+- El subject es el email normalizado y el claim `roles` alimenta la autorización.
+- Un usuario inactivo o con un rol inactivo no puede iniciar sesión.
+- Al desactivar un usuario o cambiar su rol, los tokens ya emitidos siguen siendo válidos
+  hasta su expiración; para revocación inmediata habría que añadir lista de revocación.
+
+### Roles
+
+Base: `/api/roles` · requiere rol `Administrador`
+
+| Método | Ruta | Descripción | Respuestas |
+|---|---|---|---|
+| `POST` | `/api/roles` | Crear rol | `201`, `400`, `409` |
+| `GET` | `/api/roles?q=&incluirInactivos=false&page=0&size=20` | Listar roles paginados con búsqueda por nombre | `200` |
+| `GET` | `/api/roles/{rolId}` | Buscar por id | `200`, `404` |
+| `PUT` | `/api/roles/{rolId}` | Actualizar rol (`estaActivo` opcional) | `200`, `400`, `404`, `409` |
+| `DELETE` | `/api/roles/{rolId}` | Borrado lógico | `204`, `404` |
+
+- El nombre es único sin distinguir mayúsculas.
+- Al crear, el rol siempre queda activo.
+- El borrado lógico no impide que el rol se siga mostrando en usuarios existentes.
+
+### Usuarios
+
+Base: `/api/usuarios` · requiere rol `Administrador`
+
+| Método | Ruta | Descripción | Respuestas |
+|---|---|---|---|
+| `POST` | `/api/usuarios` | Crear usuario con contraseña hasheada | `201`, `400`, `404`, `409` |
+| `GET` | `/api/usuarios?q=&incluirInactivos=false&page=0&size=20` | Listar usuarios paginados con búsqueda por nombre o email | `200` |
+| `GET` | `/api/usuarios/{usuarioId}` | Buscar por id | `200`, `404` |
+| `PUT` | `/api/usuarios/{usuarioId}` | Actualizar usuario; `password` y `estaActivo` son opcionales | `200`, `400`, `404`, `409` |
+| `DELETE` | `/api/usuarios/{usuarioId}` | Borrado lógico | `204`, `404` |
+
+- El email se normaliza a minúsculas y es único.
+- La contraseña se recibe en texto plano y se guarda como hash BCrypt; nunca se devuelve.
+- La contraseña debe tener entre 8 y 72 caracteres (límite de BCrypt).
+- El rol debe existir y estar activo.
+- El campo `pin` existe en la tabla para acceso rápido en caja, pero aún no se expone en la
+  API ni se usa para autenticar.
+
 ### Productos
 
 Base: `/api/productos`
@@ -232,8 +326,10 @@ Base: `/api/movimientos-stock`
 - Los movimientos son inmutables: no tienen `PUT` ni `DELETE`.
 - El registro es transaccional y bloquea la fila del producto para evitar condiciones de
   carrera entre movimientos concurrentes.
-- `usuario_id` y `venta_id` se almacenan como columnas nullable; sus claves foráneas se
-  agregarán cuando existan las tablas `usuarios` y `ventas`.
+- `usuario_id` ya tiene clave foránea a `usuarios`; `venta_id` seguirá sin clave foránea
+  hasta que exista la tabla `ventas`.
+- El `usuario_id` del movimiento se poblará con el usuario autenticado en una fase posterior;
+  por ahora queda `null`.
 
 ```bash
 curl -X POST http://localhost:8080/api/movimientos-stock \
@@ -307,8 +403,10 @@ curl -X POST http://localhost:8080/api/productos \
 | Código | Causa |
 |---|---|
 | `400` | Validación del DTO, tipo de movimiento inválido, stock insuficiente u otra regla de negocio (`IllegalArgumentException`) |
-| `404` | Producto, categoría, marca, proveedor o movimiento inexistente |
-| `409` | SKU, código de barras, nombre de catálogo o documento fiscal duplicado, o conflicto de integridad en base de datos |
+| `401` | Credenciales inválidas, token ausente, expirado o inválido |
+| `403` | Usuario autenticado sin el rol requerido |
+| `404` | Producto, categoría, marca, proveedor, movimiento, rol o usuario inexistente |
+| `409` | SKU, código de barras, nombre, documento fiscal, email o nombre de rol duplicado, o conflicto de integridad en base de datos |
 | `500` | Error no controlado |
 
 La documentación interactiva de OpenAPI está disponible en `/swagger-ui.html` y el documento
@@ -332,7 +430,10 @@ y la devuelve en la respuesta. El patrón de log configurado en `application.yam
   proveedores (normalización, duplicados y conservación de estado) con Mockito.
 - `MovimientoStockUseCaseTest`: entradas, salidas, ajustes, stock insuficiente, producto
   inexistente y validación de tipos con Mockito.
-- `ApiApplicationTests`: verificación de arranque del contexto.
+- `SeguridadUseCaseTest`: creación y actualización de usuarios, hashing, email duplicado,
+  rol inexistente o inactivo y duplicados de roles con Mockito.
+- `ApiApplicationTests`: verificación de arranque del contexto, aplicación de Liquibase y
+  bootstrap de roles y administrador.
 
 ## Convenciones
 

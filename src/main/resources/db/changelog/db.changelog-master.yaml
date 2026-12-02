@@ -5,3 +5,5 @@ databaseChangeLog:
       file: db/changelog/002-align-schema.yaml
   - include:
       file: db/changelog/003-create-movimientos-stock.yaml
+  - include:
+      file: db/changelog/004-create-roles-usuarios.yaml

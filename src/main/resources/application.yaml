@@ -24,6 +24,16 @@ spring:
   liquibase:
     change-log: classpath:db/changelog/db.changelog-master.yaml
 
+security:
+  jwt:
+    # Debe tener al menos 32 bytes para HS256. Sobrescribir en producción.
+    secret: ${JWT_SECRET:cambia-esta-clave-en-produccion-pos-api-2026-segura}
+    expiration-minutes: ${JWT_EXPIRATION_MINUTES:480}
+  admin:
+    nombre: ${ADMIN_NOMBRE:Administrador}
+    email: ${ADMIN_EMAIL:admin@pos.local}
+    password: ${ADMIN_PASSWORD:admin123}
+
 server:
   port: 8080
 
