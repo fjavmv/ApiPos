@@ -7,3 +7,5 @@ databaseChangeLog:
       file: db/changelog/003-create-movimientos-stock.yaml
   - include:
       file: db/changelog/004-create-roles-usuarios.yaml
+  - include:
+      file: db/changelog/005-create-clientes.yaml

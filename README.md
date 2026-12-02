@@ -2,9 +2,9 @@
 
 API REST para la gestión de un punto de venta (POS). Implementa el CRUD de productos y de los
 catálogos de categorías, marcas y proveedores, el Kardex de inventario (entradas, salidas y
-ajustes de stock), y la gestión de roles y usuarios con autenticación JWT. Incluye listado
-paginado con búsqueda parcial y búsquedas exactas por SKU, código de barras y nombre, con
-PostgreSQL como base de datos y Liquibase como dueño del esquema.
+ajustes de stock), la gestión de clientes y la administración de roles y usuarios con
+autenticación JWT. Incluye listado paginado con búsqueda parcial y búsquedas exactas por SKU,
+código de barras y nombre, con PostgreSQL como base de datos y Liquibase como dueño del esquema.
 
 ## Stack
 
@@ -33,8 +33,8 @@ com.pos.api
 - El dominio no depende de Spring ni de JPA.
 - Los casos de uso dependen de puertos de dominio: `IProductoDomainRepositoryPort`,
   `ICategoriaRepositoryPort`, `IMarcaRepositoryPort`, `IProveedorRepositoryPort`,
-  `IMovimientoStockRepositoryPort`, `IRolRepositoryPort`, `IUsuarioRepositoryPort` e
-  `IPasswordHasherPort`.
+  `IClienteRepositoryPort`, `IMovimientoStockRepositoryPort`, `IRolRepositoryPort`,
+  `IUsuarioRepositoryPort` e `IPasswordHasherPort`.
 - Los adaptadores de `infrastructure` implementan esos puertos con Spring Data JPA y
   Spring Security (BCrypt).
 - `infrastructure.security` concentra la configuración de seguridad, la generación de JWT y
@@ -309,6 +309,39 @@ Base: `/api/proveedores`
 Todos los listados de catálogos devuelven solo registros activos por defecto; usa
 `incluirInactivos=true` para incluir los desactivados.
 
+### Clientes
+
+Base: `/api/clientes`
+
+| Método | Ruta | Descripción | Respuestas |
+|---|---|---|---|
+| `POST` | `/api/clientes` | Crear cliente | `201`, `400`, `409` |
+| `GET` | `/api/clientes?q=&incluirInactivos=false&page=0&size=20` | Listar clientes paginados con búsqueda por nombre, documento, email o teléfono | `200` |
+| `GET` | `/api/clientes/{clienteId}` | Buscar por id | `200`, `404` |
+| `GET` | `/api/clientes/documento/{documento}` | Buscar por documento exacto | `200`, `404` |
+| `PUT` | `/api/clientes/{clienteId}` | Actualizar cliente (`estaActivo` opcional) | `200`, `400`, `404`, `409` |
+| `DELETE` | `/api/clientes/{clienteId}` | Borrado lógico | `204`, `404` |
+
+- `documento` es obligatorio y único; se guarda en mayúsculas y sin espacios sobrantes.
+- `nombre` es obligatorio; `direccion`, `telefono` y `email` son opcionales.
+- El email se normaliza a minúsculas.
+- Los campos opcionales vacíos se guardan como `null`.
+- El listado devuelve solo clientes activos; usa `incluirInactivos=true` para ver los desactivados.
+- La actualización reemplaza los campos enviados: si se omite un dato opcional, queda `null`.
+
+```bash
+curl -X POST http://localhost:8080/api/clientes \
+  -H "Authorization: Bearer $TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "documento": "20123456789",
+    "nombre": "Javier Pérez",
+    "direccion": "Av. Siempre Viva 742",
+    "telefono": "+54 11 5555-5555",
+    "email": "javier@pos.local"
+  }'
+```
+
 ### Movimientos de stock (Kardex)
 
 Base: `/api/movimientos-stock`
@@ -405,8 +438,8 @@ curl -X POST http://localhost:8080/api/productos \
 | `400` | Validación del DTO, tipo de movimiento inválido, stock insuficiente u otra regla de negocio (`IllegalArgumentException`) |
 | `401` | Credenciales inválidas, token ausente, expirado o inválido |
 | `403` | Usuario autenticado sin el rol requerido |
-| `404` | Producto, categoría, marca, proveedor, movimiento, rol o usuario inexistente |
-| `409` | SKU, código de barras, nombre, documento fiscal, email o nombre de rol duplicado, o conflicto de integridad en base de datos |
+| `404` | Producto, categoría, marca, proveedor, cliente, movimiento, rol o usuario inexistente |
+| `409` | SKU, código de barras, nombre, documento fiscal, documento de cliente, email o nombre de rol duplicado, o conflicto de integridad en base de datos |
 | `500` | Error no controlado |
 
 La documentación interactiva de OpenAPI está disponible en `/swagger-ui.html` y el documento
@@ -428,6 +461,8 @@ y la devuelve en la respuesta. El patrón de log configurado en `application.yam
   `agregarStock`, `descontarStock`, `ajustarStock`) sin Spring ni base de datos.
 - `CatalogosUseCaseTest`: pruebas unitarias de los casos de uso de categorías, marcas y
   proveedores (normalización, duplicados y conservación de estado) con Mockito.
+- `ClienteUseCaseTest`: creación y actualización de clientes, normalización de documento y
+  email, duplicados, cliente inexistente y búsqueda por documento con Mockito.
 - `MovimientoStockUseCaseTest`: entradas, salidas, ajustes, stock insuficiente, producto
   inexistente y validación de tipos con Mockito.
 - `SeguridadUseCaseTest`: creación y actualización de usuarios, hashing, email duplicado,

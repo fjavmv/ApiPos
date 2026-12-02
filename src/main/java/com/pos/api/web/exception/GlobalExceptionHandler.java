@@ -43,7 +43,7 @@ public class GlobalExceptionHandler {
         return ResponseEntity.badRequest().body(body);
     }
 
-    /** Recursos inexistentes (producto, catálogo, movimiento, rol o usuario): responde 404. */
+    /** Recursos inexistentes (producto, catálogo, cliente, movimiento, rol o usuario): responde 404. */
     @ExceptionHandler(value = {RecursoNoEncontradoException.class})
     public ResponseEntity<Map<String, Object>> handleNotFound(RecursoNoEncontradoException ex) {
         Map<String, Object> body = new LinkedHashMap<>();
@@ -52,7 +52,7 @@ public class GlobalExceptionHandler {
         return ResponseEntity.status(HttpStatus.NOT_FOUND).body(body);
     }
 
-    /** Registros duplicados (SKU, código de barras, nombre, email o documento fiscal): responde 409. */
+    /** Registros duplicados (SKU, código de barras, nombre, documento, email o documento fiscal): responde 409. */
     @ExceptionHandler(value = {RecursoDuplicadoException.class})
     public ResponseEntity<Map<String, Object>> handleDuplicado(RecursoDuplicadoException ex) {
         Map<String, Object> body = new LinkedHashMap<>();
