@@ -44,7 +44,7 @@ public class GlobalExceptionHandler {
         return ResponseEntity.badRequest().body(body);
     }
 
-    /** Recursos inexistentes (producto, catálogo, cliente, movimiento, rol o usuario): responde 404. */
+    /** Recursos inexistentes (catálogo, cliente, inventario, caja, venta, rol o usuario): responde 404. */
     @ExceptionHandler(value = {RecursoNoEncontradoException.class})
     public ResponseEntity<Map<String, Object>> handleNotFound(RecursoNoEncontradoException ex) {
         Map<String, Object> body = new LinkedHashMap<>();

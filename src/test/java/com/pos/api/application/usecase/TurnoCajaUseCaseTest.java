@@ -7,6 +7,7 @@ import com.pos.api.domain.model.EstadoTurnoCaja;
 import com.pos.api.domain.model.Rol;
 import com.pos.api.domain.model.TurnoCaja;
 import com.pos.api.domain.model.Usuario;
+import com.pos.api.domain.port.IPagoRepositoryPort;
 import com.pos.api.domain.port.ITurnoCajaRepositoryPort;
 import com.pos.api.domain.port.IUsuarioRepositoryPort;
 import org.junit.jupiter.api.DisplayName;
@@ -35,6 +36,8 @@ class TurnoCajaUseCaseTest {
     private ITurnoCajaRepositoryPort turnoRepository;
     @Mock
     private IUsuarioRepositoryPort usuarioRepository;
+    @Mock
+    private IPagoRepositoryPort pagoRepository;
 
     private Usuario usuario(UUID usuarioId, String rol) {
         Usuario usuario = new Usuario();
@@ -123,7 +126,7 @@ class TurnoCajaUseCaseTest {
                 .thenReturn(Optional.of(usuario(usuarioId, "Cajero")));
         when(turnoRepository.save(any(TurnoCaja.class))).thenAnswer(inv -> inv.getArgument(0));
 
-        CerrarTurnoCajaUseCase useCase = new CerrarTurnoCajaUseCase(turnoRepository, usuarioRepository);
+        CerrarTurnoCajaUseCase useCase = new CerrarTurnoCajaUseCase(turnoRepository, usuarioRepository, pagoRepository);
         TurnoCaja cerrado = useCase.cerrar(turnoId, "usuario@pos.local", new BigDecimal("90.50"));
 
         assertEquals(EstadoTurnoCaja.CERRADO, cerrado.getEstado());
@@ -132,6 +135,26 @@ class TurnoCajaUseCaseTest {
         assertEquals(new BigDecimal("-9.50"), cerrado.getDiferencia());
         assertNotNull(cerrado.getFechaCierre());
         verify(turnoRepository).save(turno);
+    }
+
+    @Test
+    @DisplayName("El cierre suma los pagos en efectivo de las ventas del turno")
+    void deberiaSumarEfectivoDeVentasAlMontoDelSistema() {
+        UUID usuarioId = UUID.randomUUID();
+        UUID turnoId = UUID.randomUUID();
+        TurnoCaja turno = turnoAbierto(turnoId, usuarioId, "100.00");
+        when(turnoRepository.findById(turnoId)).thenReturn(Optional.of(turno));
+        when(usuarioRepository.findByEmail("usuario@pos.local"))
+                .thenReturn(Optional.of(usuario(usuarioId, "Cajero")));
+        when(pagoRepository.sumarEfectivoPorTurno(turnoId)).thenReturn(new BigDecimal("50.00"));
+        when(turnoRepository.save(any(TurnoCaja.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        CerrarTurnoCajaUseCase useCase = new CerrarTurnoCajaUseCase(turnoRepository, usuarioRepository, pagoRepository);
+        TurnoCaja cerrado = useCase.cerrar(turnoId, "usuario@pos.local", new BigDecimal("140.00"));
+
+        assertEquals(new BigDecimal("150.00"), cerrado.getMontoFinalSistema());
+        assertEquals(new BigDecimal("140.00"), cerrado.getMontoFinalReal());
+        assertEquals(new BigDecimal("-10.00"), cerrado.getDiferencia());
     }
 
     @Test
@@ -144,7 +167,7 @@ class TurnoCajaUseCaseTest {
                 .thenReturn(Optional.of(usuario(UUID.randomUUID(), "Administrador")));
         when(turnoRepository.save(any(TurnoCaja.class))).thenAnswer(inv -> inv.getArgument(0));
 
-        CerrarTurnoCajaUseCase useCase = new CerrarTurnoCajaUseCase(turnoRepository, usuarioRepository);
+        CerrarTurnoCajaUseCase useCase = new CerrarTurnoCajaUseCase(turnoRepository, usuarioRepository, pagoRepository);
         TurnoCaja cerrado = useCase.cerrar(turnoId, "usuario@pos.local", new BigDecimal("50.00"));
 
         assertEquals(EstadoTurnoCaja.CERRADO, cerrado.getEstado());
@@ -159,7 +182,7 @@ class TurnoCajaUseCaseTest {
         when(usuarioRepository.findByEmail("usuario@pos.local"))
                 .thenReturn(Optional.of(usuario(UUID.randomUUID(), "Cajero")));
 
-        CerrarTurnoCajaUseCase useCase = new CerrarTurnoCajaUseCase(turnoRepository, usuarioRepository);
+        CerrarTurnoCajaUseCase useCase = new CerrarTurnoCajaUseCase(turnoRepository, usuarioRepository, pagoRepository);
 
         assertThrows(AccesoDenegadoException.class,
                 () -> useCase.cerrar(turnoId, "usuario@pos.local", new BigDecimal("100.00")));
@@ -173,7 +196,7 @@ class TurnoCajaUseCaseTest {
         UUID turnoId = UUID.randomUUID();
         when(turnoRepository.findById(turnoId)).thenReturn(Optional.empty());
 
-        CerrarTurnoCajaUseCase useCase = new CerrarTurnoCajaUseCase(turnoRepository, usuarioRepository);
+        CerrarTurnoCajaUseCase useCase = new CerrarTurnoCajaUseCase(turnoRepository, usuarioRepository, pagoRepository);
 
         assertThrows(TurnoCajaNoEncontradoException.class,
                 () -> useCase.cerrar(turnoId, "usuario@pos.local", new BigDecimal("100.00")));
@@ -190,7 +213,7 @@ class TurnoCajaUseCaseTest {
         when(usuarioRepository.findByEmail("usuario@pos.local"))
                 .thenReturn(Optional.of(usuario(usuarioId, "Cajero")));
 
-        CerrarTurnoCajaUseCase useCase = new CerrarTurnoCajaUseCase(turnoRepository, usuarioRepository);
+        CerrarTurnoCajaUseCase useCase = new CerrarTurnoCajaUseCase(turnoRepository, usuarioRepository, pagoRepository);
 
         assertThrows(IllegalArgumentException.class,
                 () -> useCase.cerrar(turnoId, "usuario@pos.local", new BigDecimal("100.00")));
@@ -207,7 +230,7 @@ class TurnoCajaUseCaseTest {
         when(usuarioRepository.findByEmail("usuario@pos.local"))
                 .thenReturn(Optional.of(usuario(usuarioId, "Cajero")));
 
-        CerrarTurnoCajaUseCase useCase = new CerrarTurnoCajaUseCase(turnoRepository, usuarioRepository);
+        CerrarTurnoCajaUseCase useCase = new CerrarTurnoCajaUseCase(turnoRepository, usuarioRepository, pagoRepository);
 
         assertThrows(IllegalArgumentException.class,
                 () -> useCase.cerrar(turnoId, "usuario@pos.local", new BigDecimal("-1")));

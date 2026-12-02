@@ -1,0 +1,191 @@
+databaseChangeLog:
+  - changeSet:
+      id: 007-create-ventas
+      author: javier
+      comment: >
+        Ventas con detalle, pagos y catálogo de métodos de pago. El número de ticket
+        se genera con una secuencia propia para evitar colisiones concurrentes.
+      changes:
+        - createSequence:
+            sequenceName: venta_ticket_seq
+            startValue: 1
+            incrementBy: 1
+
+        - createTable:
+            tableName: metodos_pago
+            columns:
+              - column: { name: metodo_pago_id, type: uuid, constraints: { primaryKey: true, nullable: false } }
+              - column: { name: nombre, type: varchar(50), constraints: { nullable: false, unique: true } }
+              - column: { name: esta_activo, type: boolean, constraints: { nullable: false }, defaultValueBoolean: true }
+              - column: { name: fecha_alta, type: timestamp, constraints: { nullable: false } }
+              - column: { name: ultima_actualizacion, type: timestamp, constraints: { nullable: false } }
+
+        - createTable:
+            tableName: ventas
+            columns:
+              - column: { name: venta_id, type: uuid, constraints: { primaryKey: true, nullable: false } }
+              - column: { name: numero_ticket, type: varchar(50), constraints: { nullable: false, unique: true } }
+              - column: { name: cliente_id, type: uuid }
+              - column: { name: usuario_id, type: uuid, constraints: { nullable: false } }
+              - column: { name: turno_caja_id, type: uuid, constraints: { nullable: false } }
+              - column: { name: fecha_venta, type: timestamp, constraints: { nullable: false } }
+              - column: { name: subtotal, type: "numeric(10,2)", constraints: { nullable: false } }
+              - column: { name: total_impuestos, type: "numeric(10,2)", constraints: { nullable: false } }
+              - column: { name: total_descuentos, type: "numeric(10,2)", constraints: { nullable: false } }
+              - column: { name: total, type: "numeric(10,2)", constraints: { nullable: false } }
+              - column: { name: estado, type: varchar(20), constraints: { nullable: false } }
+              - column: { name: fecha_alta, type: timestamp, constraints: { nullable: false } }
+              - column: { name: ultima_actualizacion, type: timestamp, constraints: { nullable: false } }
+
+        - createTable:
+            tableName: detalle_ventas
+            columns:
+              - column: { name: detalle_venta_id, type: uuid, constraints: { primaryKey: true, nullable: false } }
+              - column: { name: venta_id, type: uuid, constraints: { nullable: false } }
+              - column: { name: producto_id, type: uuid, constraints: { nullable: false } }
+              - column: { name: cantidad, type: integer, constraints: { nullable: false } }
+              - column: { name: precio_unitario, type: "numeric(10,2)", constraints: { nullable: false } }
+              - column: { name: descuento_item, type: "numeric(10,2)", constraints: { nullable: false }, defaultValueNumeric: 0 }
+              - column: { name: subtotal, type: "numeric(10,2)", constraints: { nullable: false } }
+              - column: { name: fecha_alta, type: timestamp, constraints: { nullable: false } }
+              - column: { name: ultima_actualizacion, type: timestamp, constraints: { nullable: false } }
+
+        - createTable:
+            tableName: pagos
+            columns:
+              - column: { name: pago_id, type: uuid, constraints: { primaryKey: true, nullable: false } }
+              - column: { name: venta_id, type: uuid, constraints: { nullable: false } }
+              - column: { name: metodo_pago_id, type: uuid, constraints: { nullable: false } }
+              - column: { name: monto, type: "numeric(10,2)", constraints: { nullable: false } }
+              - column: { name: referencia, type: varchar(100) }
+              - column: { name: fecha_alta, type: timestamp, constraints: { nullable: false } }
+              - column: { name: ultima_actualizacion, type: timestamp, constraints: { nullable: false } }
+
+        - addForeignKeyConstraint:
+            baseTableName: ventas
+            baseColumnNames: cliente_id
+            referencedTableName: clientes
+            referencedColumnNames: cliente_id
+            constraintName: fk_ventas_cliente
+        - addForeignKeyConstraint:
+            baseTableName: ventas
+            baseColumnNames: usuario_id
+            referencedTableName: usuarios
+            referencedColumnNames: usuario_id
+            constraintName: fk_ventas_usuario
+        - addForeignKeyConstraint:
+            baseTableName: ventas
+            baseColumnNames: turno_caja_id
+            referencedTableName: turnos_caja
+            referencedColumnNames: turno_caja_id
+            constraintName: fk_ventas_turno_caja
+        - addForeignKeyConstraint:
+            baseTableName: detalle_ventas
+            baseColumnNames: venta_id
+            referencedTableName: ventas
+            referencedColumnNames: venta_id
+            constraintName: fk_detalle_ventas_venta
+        - addForeignKeyConstraint:
+            baseTableName: detalle_ventas
+            baseColumnNames: producto_id
+            referencedTableName: productos
+            referencedColumnNames: producto_id
+            constraintName: fk_detalle_ventas_producto
+        - addForeignKeyConstraint:
+            baseTableName: pagos
+            baseColumnNames: venta_id
+            referencedTableName: ventas
+            referencedColumnNames: venta_id
+            constraintName: fk_pagos_venta
+        - addForeignKeyConstraint:
+            baseTableName: pagos
+            baseColumnNames: metodo_pago_id
+            referencedTableName: metodos_pago
+            referencedColumnNames: metodo_pago_id
+            constraintName: fk_pagos_metodo_pago
+        - addForeignKeyConstraint:
+            baseTableName: movimientos_stock
+            baseColumnNames: venta_id
+            referencedTableName: ventas
+            referencedColumnNames: venta_id
+            constraintName: fk_movimientos_stock_venta
+
+        - createIndex:
+            tableName: ventas
+            indexName: idx_ventas_fecha
+            columns:
+              - column:
+                  name: fecha_venta
+        - createIndex:
+            tableName: ventas
+            indexName: idx_ventas_cliente
+            columns:
+              - column:
+                  name: cliente_id
+        - createIndex:
+            tableName: ventas
+            indexName: idx_ventas_turno
+            columns:
+              - column:
+                  name: turno_caja_id
+        - createIndex:
+            tableName: ventas
+            indexName: idx_ventas_estado
+            columns:
+              - column:
+                  name: estado
+        - createIndex:
+            tableName: detalle_ventas
+            indexName: idx_detalle_ventas_venta
+            columns:
+              - column:
+                  name: venta_id
+        - createIndex:
+            tableName: detalle_ventas
+            indexName: idx_detalle_ventas_producto
+            columns:
+              - column:
+                  name: producto_id
+        - createIndex:
+            tableName: pagos
+            indexName: idx_pagos_venta
+            columns:
+              - column:
+                  name: venta_id
+        - createIndex:
+            tableName: pagos
+            indexName: idx_pagos_metodo
+            columns:
+              - column:
+                  name: metodo_pago_id
+
+        - sql:
+            sql: ALTER TABLE ventas ADD CONSTRAINT ck_ventas_estado CHECK (estado IN ('Completada', 'Anulada', 'Pendiente'))
+            rollback: ALTER TABLE ventas DROP CONSTRAINT ck_ventas_estado
+        - sql:
+            sql: >
+              ALTER TABLE ventas ADD CONSTRAINT ck_ventas_montos CHECK (
+                subtotal >= 0 AND total_impuestos >= 0 AND total_descuentos >= 0 AND total >= 0
+              )
+            rollback: ALTER TABLE ventas DROP CONSTRAINT ck_ventas_montos
+        - sql:
+            sql: ALTER TABLE detalle_ventas ADD CONSTRAINT ck_detalle_ventas_cantidad CHECK (cantidad > 0)
+            rollback: ALTER TABLE detalle_ventas DROP CONSTRAINT ck_detalle_ventas_cantidad
+        - sql:
+            sql: >
+              ALTER TABLE detalle_ventas ADD CONSTRAINT ck_detalle_ventas_montos CHECK (
+                precio_unitario >= 0 AND descuento_item >= 0 AND subtotal >= 0
+              )
+            rollback: ALTER TABLE detalle_ventas DROP CONSTRAINT ck_detalle_ventas_montos
+        - sql:
+            sql: ALTER TABLE pagos ADD CONSTRAINT ck_pagos_monto CHECK (monto > 0)
+            rollback: ALTER TABLE pagos DROP CONSTRAINT ck_pagos_monto
+
+        - sql:
+            comment: Métodos de pago disponibles desde la puesta en marcha.
+            sql: >
+              INSERT INTO metodos_pago (metodo_pago_id, nombre, esta_activo, fecha_alta, ultima_actualizacion) VALUES
+                ('44444444-4444-4444-4444-444444444441', 'Efectivo', TRUE, NOW(), NOW()),
+                ('44444444-4444-4444-4444-444444444442', 'Tarjeta', TRUE, NOW(), NOW()),
+                ('44444444-4444-4444-4444-444444444443', 'Transferencia', TRUE, NOW(), NOW())
+            rollback: DELETE FROM metodos_pago WHERE metodo_pago_id IN ('44444444-4444-4444-4444-444444444441', '44444444-4444-4444-4444-444444444442', '44444444-4444-4444-4444-444444444443')

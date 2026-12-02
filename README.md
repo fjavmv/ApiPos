@@ -166,6 +166,8 @@ UUID de catálogos usados por los productos de ejemplo:
 
 Productos de ejemplo (`BEB-001` a `BEB-010`), todos activos, visibles en POS y asociados a los catálogos anteriores. Un producto (`BEB-003`) incluye `descuento_porcentaje = 5.00` como caso de prueba.
 
+Liquibase precarga los métodos de pago `Efectivo`, `Tarjeta` y `Transferencia`; no se administran por API en esta etapa.
+
 ### Verificación
 
 ```bash
@@ -394,8 +396,7 @@ Base: `/api/turnos-caja`
 - Solo el usuario que abrió el turno o un `Administrador` pueden cerrarlo; otro usuario recibe `403`.
 - Un turno cerrado no se puede volver a cerrar (`400`).
 - `estado` acepta `Abierto` o `Cerrado` sin distinguir mayúsculas.
-- `monto_final_sistema` hoy se calcula solo con el `monto_inicial`; cuando exista el módulo de
-  ventas se sumarán los pagos en efectivo del turno.
+- `monto_final_sistema = monto_inicial + pagos en efectivo de las ventas completadas del turno`.
 
 ```bash
 curl -X POST http://localhost:8080/api/turnos-caja/abrir \
@@ -408,6 +409,58 @@ curl -X PUT http://localhost:8080/api/turnos-caja/$TURNO_ID/cerrar \
   -H "Content-Type: application/json" \
   -d '{"montoFinalReal": 90.50}'
 ```
+
+### Métodos de pago
+
+Base: `/api/metodos-pago`
+
+| Método | Ruta | Descripción | Respuestas |
+|---|---|---|---|
+| `GET` | `/api/metodos-pago` | Listar los métodos de pago activos | `200` |
+
+El catálogo se crea por migración y se consulta para armar los pagos de una venta.
+
+### Ventas
+
+Base: `/api/ventas`
+
+| Método | Ruta | Descripción | Respuestas |
+|---|---|---|---|
+| `POST` | `/api/ventas` | Registrar una venta con detalle y pagos | `201`, `400`, `404` |
+| `GET` | `/api/ventas?q=&estado=&turnoCajaId=&clienteId=&page=0&size=20` | Listar ventas paginadas, de la más reciente a la más antigua | `200` |
+| `GET` | `/api/ventas/{ventaId}` | Buscar una venta completa por id | `200`, `404` |
+| `GET` | `/api/ventas/ticket/{numeroTicket}` | Buscar una venta completa por ticket | `200`, `404` |
+
+- El usuario y el turno se toman del token autenticado y del turno abierto; no se envían en el cuerpo.
+- Los precios, descuentos e impuestos se calculan en el servidor desde el catálogo:
+  `subtotal = cantidad * precio_unitario`, `descuento_item = subtotal_línea * descuento_porcentaje`,
+  `total = subtotal - descuentos + impuestos`.
+- Debe existir al menos un producto y un pago. Los pagos deben sumar **exactamente** el total.
+- Los productos y métodos de pago deben estar activos y no se admite un producto repetido.
+- El stock se bloquea y descuenta en la misma transacción; cada línea genera un movimiento
+  `SALIDA` del Kardex vinculado a la venta. Si algo falla, no se guarda nada.
+- El ticket se genera con la secuencia `venta_ticket_seq` en formato `TICK-000001`.
+- Las ventas son inmutables en esta etapa: no hay `PUT` ni `DELETE`.
+- `estado` acepta `Completada`, `Anulada` o `Pendiente` sin distinguir mayúsculas.
+
+```bash
+curl -X POST http://localhost:8080/api/ventas \
+  -H "Authorization: Bearer $TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "items": [
+      {"productoId": "a0000000-0000-0000-0000-000000000003", "cantidad": 2},
+      {"productoId": "a0000000-0000-0000-0000-000000000001", "cantidad": 1}
+    ],
+    "pagos": [
+      {"metodoPagoId": "44444444-4444-4444-4444-444444444441", "monto": 1000.00},
+      {"metodoPagoId": "44444444-4444-4444-4444-444444444442", "monto": 4000.00, "referencia": "APROB-001"},
+      {"metodoPagoId": "44444444-4444-4444-4444-444444444443", "monto": 2510.00, "referencia": "TRF-001"}
+    ]
+  }'
+```
+
+La respuesta `201` incluye la cabecera, el detalle con los precios históricos y los pagos aplicados.
 
 ### Listado paginado
 
@@ -469,10 +522,10 @@ curl -X POST http://localhost:8080/api/productos \
 
 | Código | Causa |
 |---|---|
-| `400` | Validación del DTO, tipo de movimiento inválido, stock insuficiente u otra regla de negocio (`IllegalArgumentException`) |
+| `400` | Validación del DTO, tipo de movimiento o estado de venta inválido, stock insuficiente, venta sin turno abierto, pagos que no suman el total, producto o método de pago inactivo, u otra regla de negocio (`IllegalArgumentException`) |
 | `401` | Credenciales inválidas, token ausente, expirado o inválido |
 | `403` | Usuario autenticado sin el rol requerido o que intenta operar sobre un recurso ajeno |
-| `404` | Producto, categoría, marca, proveedor, cliente, movimiento, turno, rol o usuario inexistente |
+| `404` | Producto, categoría, marca, proveedor, cliente, movimiento, turno, método de pago, venta, rol o usuario inexistente |
 | `409` | SKU, código de barras, nombre, documento fiscal, documento de cliente, email o nombre de rol duplicado, o conflicto de integridad en base de datos |
 | `500` | Error no controlado |
 
@@ -502,7 +555,13 @@ y la devuelve en la respuesta. El patrón de log configurado en `application.yam
 - `TurnoCajaTest`: reglas de apertura y cierre, cálculo de diferencia, montos inválidos y
   doble cierre sin Spring ni base de datos.
 - `TurnoCajaUseCaseTest`: apertura, turno ya abierto, cierre por el mismo usuario o por un
-  administrador, cierre ajeno (`403`), turno inexistente y filtros con Mockito.
+  administrador, cierre ajeno (`403`), suma de efectivo de ventas, turno inexistente y filtros
+  con Mockito.
+- `VentaTest`: reglas de pagos que deben sumar el total y lectura del estado de venta sin
+  Spring ni base de datos.
+- `VentaUseCaseTest`: cálculo de descuentos e impuestos, pagos mixtos, stock insuficiente,
+  venta sin turno abierto, producto o método inactivo, entidades inexistentes y producto
+  repetido con Mockito.
 - `SeguridadUseCaseTest`: creación y actualización de usuarios, hashing, email duplicado,
   rol inexistente o inactivo y duplicados de roles con Mockito.
 - `ApiApplicationTests`: verificación de arranque del contexto, aplicación de Liquibase y
