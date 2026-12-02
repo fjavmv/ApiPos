@@ -2,7 +2,6 @@ package com.pos.api.infrastructure.persistence.mappers;
 
 import com.pos.api.domain.model.Producto;
 import com.pos.api.infrastructure.persistence.entity.ProductoEntity;
-import jakarta.persistence.GeneratedValue;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;

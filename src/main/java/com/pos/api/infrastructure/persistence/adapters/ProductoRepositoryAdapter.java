@@ -1,11 +1,17 @@
 package com.pos.api.infrastructure.persistence.adapters;
 
+import com.pos.api.domain.model.Pagina;
 import com.pos.api.domain.model.Producto;
 import com.pos.api.domain.port.IProductoDomainRepositoryPort;
 import com.pos.api.infrastructure.persistence.entity.ProductoEntity;
 import com.pos.api.infrastructure.persistence.irepository.IProductoJpaRepository;
 import com.pos.api.infrastructure.persistence.mappers.ProductoMapper;
 import com.pos.api.domain.exception.ProductoNoEncontradoException;
+import jakarta.persistence.EntityManager;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -22,30 +28,51 @@ import java.util.UUID;
 public class ProductoRepositoryAdapter implements IProductoDomainRepositoryPort {
     private final IProductoJpaRepository iProductoJpaRepository;
     private final ProductoMapper productoMapper;
+    private final EntityManager entityManager;
 
-    public ProductoRepositoryAdapter(IProductoJpaRepository iProductoJpaRepository, ProductoMapper productoMapper) {
+    public ProductoRepositoryAdapter(IProductoJpaRepository iProductoJpaRepository,
+                                     ProductoMapper productoMapper,
+                                     EntityManager entityManager) {
         this.iProductoJpaRepository = iProductoJpaRepository;
         this.productoMapper = productoMapper;
+        this.entityManager = entityManager;
     }
 
     @Override
     @Transactional(readOnly = true)
-    public List<Producto> findAll() {
-        return iProductoJpaRepository.findAll().stream()
+    public Pagina<Producto> buscar(String filtro, int pagina, int tamano) {
+        Pageable pageable = PageRequest.of(pagina, tamano, Sort.by(Sort.Direction.ASC, "nombre"));
+        Page<ProductoEntity> page = iProductoJpaRepository.buscar(filtro == null ? "" : filtro, pageable);
+        List<Producto> contenido = page.getContent().stream()
                 .map(productoMapper::toDomain)
                 .toList();
+        return new Pagina<>(
+                contenido,
+                page.getNumber(),
+                page.getSize(),
+                page.getTotalElements(),
+                page.getTotalPages()
+        );
     }
 
     /**
      * Convierte el dominio a entidad, la guarda y devuelve el dominio resultante
-     * con el id y la auditoría generados por JPA.
+     * con el id, la auditoría y las relaciones cargadas.
+     *
+     * <p>Se limpia el contexto de persistencia antes de releer para que el
+     * {@code @EntityGraph} traiga los nombres de categoría, marca y proveedor;
+     * de lo contrario Hibernate devuelve la misma instancia gestionada, cuyas
+     * relaciones solo tienen el id.</p>
      */
     @Override
     @Transactional
     public Producto save(Producto producto) {
         ProductoEntity productoEntity = productoMapper.toEntity(producto);
-        ProductoEntity productoEntitySaved = iProductoJpaRepository.save(productoEntity);
-        return productoMapper.toDomain(productoEntitySaved);
+        ProductoEntity productoEntitySaved = iProductoJpaRepository.saveAndFlush(productoEntity);
+        entityManager.clear();
+        return iProductoJpaRepository.findByProductoId(productoEntitySaved.getProductoId())
+                .map(productoMapper::toDomain)
+                .orElseGet(() -> productoMapper.toDomain(productoEntitySaved));
     }
 
     @Override
@@ -85,29 +112,32 @@ public class ProductoRepositoryAdapter implements IProductoDomainRepositoryPort 
     @Transactional
     public void eliminarProducto(UUID productoId) {
         ProductoEntity productoEntity = iProductoJpaRepository.findByProductoId(productoId)
-                .orElseThrow(()->new ProductoNoEncontradoException("El producto no existe" + productoId));
+                .orElseThrow(() -> new ProductoNoEncontradoException("No existe el producto con el id: " + productoId));
         productoEntity.setEstaActivo(false);
         productoEntity.setMostrarEnPos(false);
         iProductoJpaRepository.save(productoEntity);
     }
 
     @Override
-    @Transactional
+    @Transactional(readOnly = true)
     public boolean existsBySku(String sku) {
         return iProductoJpaRepository.existsBySku(sku);
     }
 
     @Override
+    @Transactional(readOnly = true)
     public boolean existsByCodigoBarras(String codigoBarras) {
         return iProductoJpaRepository.existsByCodigoBarras(codigoBarras);
     }
 
     @Override
+    @Transactional(readOnly = true)
     public boolean existsBySkuAndProductoIdNot(String sku, UUID productoId) {
         return iProductoJpaRepository.existsBySkuAndProductoIdNot(sku, productoId);
     }
 
     @Override
+    @Transactional(readOnly = true)
     public boolean existsByCodigoBarrasAndProductoIdNot(String codigoBarras, UUID productoId) {
         return iProductoJpaRepository.existsByCodigoBarrasAndProductoIdNot(codigoBarras, productoId);
     }

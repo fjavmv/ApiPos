@@ -1,8 +1,8 @@
 # API POS
 
 API REST para la gestión de productos de un punto de venta (POS). Implementa el CRUD de
-productos y las búsquedas por SKU, código de barras y nombre, con PostgreSQL como base de datos
-y Liquibase como dueño del esquema.
+productos, listado paginado con búsqueda parcial y búsquedas exactas por SKU, código de barras
+y nombre, con PostgreSQL como base de datos y Liquibase como dueño del esquema.
 
 ## Stack
 
@@ -53,7 +53,8 @@ com.pos.api
    ./mvnw spring-boot:run
    ```
 
-3. La API queda disponible en `http://localhost:8080`.
+3. La API queda disponible en `http://localhost:8080` y la documentación OpenAPI en
+   `http://localhost:8080/swagger-ui.html`.
 
 ### Configuración
 
@@ -154,14 +155,45 @@ Base: `/api/productos`
 
 | Método | Ruta | Descripción | Respuestas |
 |---|---|---|---|
-| `POST` | `/api/productos` | Crear producto | `201`, `400`, `409` |
-| `GET` | `/api/productos` | Listar productos | `200` |
+| `POST` | `/api/productos` | Crear producto | `201`, `400`, `404`, `409` |
+| `GET` | `/api/productos?q=&page=0&size=20` | Listar productos de forma paginada con búsqueda parcial | `200` |
 | `GET` | `/api/productos/{productoId}` | Buscar por id | `200`, `404` |
 | `GET` | `/api/productos/sku/{sku}` | Buscar por SKU | `200`, `404` |
 | `GET` | `/api/productos/codigo-barras/{codigoBarras}` | Buscar por código de barras | `200`, `404` |
 | `GET` | `/api/productos/nombre/{nombre}` | Buscar por nombre exacto | `200`, `404` |
-| `PUT` | `/api/productos/{productoId}` | Actualizar producto | `200`, `400`, `404`, `409` |
+| `PUT` | `/api/productos/{productoId}` | Actualizar producto, incluidos sus flags de estado | `200`, `400`, `404`, `409` |
 | `DELETE` | `/api/productos/{productoId}` | Borrado lógico | `204`, `404` |
+
+- `q` busca de forma parcial e insensible a mayúsculas en nombre, SKU y código de barras.
+- `size` se limita a `100`; `page` comienza en `0`.
+- Al crear, el producto siempre queda con `mostrarEnPos=true` y `estaActivo=true`; el DTO de
+  creación no acepta esos campos.
+
+### Listado paginado
+
+```bash
+curl "http://localhost:8080/api/productos?q=agua&page=0&size=10"
+```
+
+```json
+{
+  "contenido": [
+    {
+      "productoId": "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa",
+      "sku": "BEB-001",
+      "nombre": "Agua Mineral 600 ml",
+      "precioVenta": 2500.00,
+      "stockActual": 50,
+      "mostrarEnPos": true,
+      "estaActivo": true
+    }
+  ],
+  "pagina": 0,
+  "tamano": 10,
+  "totalElementos": 1,
+  "totalPaginas": 1
+}
+```
 
 ### Ejemplo de creación
 
@@ -182,9 +214,7 @@ curl -X POST http://localhost:8080/api/productos \
     "tasaImpuesto": 0.00,
     "stockActual": 50,
     "stockMinimo": 10,
-    "descuentoPorcentaje": 0.00,
-    "mostrarEnPos": true,
-    "estaActivo": true
+    "descuentoPorcentaje": 0.00
   }'
 ```
 
@@ -200,9 +230,12 @@ curl -X POST http://localhost:8080/api/productos \
 | Código | Causa |
 |---|---|
 | `400` | Validación del DTO o regla de negocio (`IllegalArgumentException`) |
-| `404` | Producto inexistente |
-| `409` | SKU o código de barras duplicado |
+| `404` | Producto, categoría, marca o proveedor inexistente |
+| `409` | SKU o código de barras duplicado, o conflicto de integridad en base de datos |
 | `500` | Error no controlado |
+
+La documentación interactiva de OpenAPI está disponible en `/swagger-ui.html` y el documento
+JSON en `/v3/api-docs`.
 
 ## Trazabilidad
 
