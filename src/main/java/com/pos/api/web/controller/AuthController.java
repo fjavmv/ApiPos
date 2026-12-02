@@ -6,6 +6,7 @@ import com.pos.api.domain.port.IUsuarioRepositoryPort;
 import com.pos.api.infrastructure.security.JwtService;
 import com.pos.api.web.dto.LoginRequest;
 import com.pos.api.web.dto.LoginResponse;
+import io.swagger.v3.oas.annotations.security.SecurityRequirements;
 import jakarta.validation.Valid;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -29,6 +30,7 @@ import java.util.Map;
  */
 @RestController
 @RequestMapping("/api/auth")
+@SecurityRequirements
 public class AuthController {
     private static final Logger log = LoggerFactory.getLogger(AuthController.class);
 

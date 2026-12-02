@@ -66,11 +66,19 @@ com.pos.api
    ```
 
 3. La API queda disponible en `http://localhost:8080` y la documentación OpenAPI en
-   `http://localhost:8080/swagger-ui.html`.
+   `http://localhost:8080/swagger-ui.html`. El health check público está en
+   `http://localhost:8080/actuator/health`.
 
 4. Al primer arranque se crean los roles `Administrador` y `Cajero` y un usuario
    administrador (`admin@pos.local` / `admin123` por defecto). Cambia estas credenciales en
    producción con las variables de entorno de la sección siguiente.
+
+También puedes empaquetar y ejecutar el jar:
+
+```bash
+./mvnw -DskipTests package
+java -jar target/api-0.0.1-SNAPSHOT.jar
+```
 
 ```bash
 TOKEN=$(curl -s -X POST http://localhost:8080/api/auth/login \
@@ -83,10 +91,11 @@ curl http://localhost:8080/api/productos -H "Authorization: Bearer $TOKEN"
 ### Configuración
 
 La conexión se define en `src/main/resources/application.yaml` y puede sobreescribirse con
-variables de entorno:
+variables de entorno (hay una plantilla en `.env.example`):
 
 | Variable | Valor por defecto |
 |---|---|
+| `DB_URL` | `jdbc:postgresql://localhost:5433/pos_db` |
 | `DB_USERNAME` | `postgres` |
 | `DB_PASSWORD` | `postgres` |
 | `JWT_SECRET` | Clave de desarrollo de 32+ bytes (cámbiala en producción) |
@@ -98,6 +107,11 @@ variables de entorno:
 - `spring.jpa.hibernate.ddl-auto=validate`: Hibernate solo valida el esquema, no lo modifica.
 - Los cambios de esquema se agregan como changesets de Liquibase en
   `src/main/resources/db/changelog/`.
+- Por defecto el SQL de Hibernate no se imprime. Para desarrollo usa el perfil `dev`:
+
+  ```bash
+  ./mvnw spring-boot:run -Dspring-boot.run.profiles=dev
+  ```
 
 ## Datos de ejemplo
 
@@ -574,15 +588,17 @@ curl -X POST http://localhost:8080/api/productos \
 
 | Código | Causa |
 |---|---|
-| `400` | Validación del DTO, parámetro con formato inválido, rango de fechas inválido, tipo de movimiento o estado de venta inválido, stock insuficiente, venta sin turno abierto, pagos que no suman el total, producto o método de pago inactivo, u otra regla de negocio (`IllegalArgumentException`) |
+| `400` | Validación del DTO, cuerpo JSON mal formado, parámetro con formato inválido, rango de fechas inválido, tipo de movimiento o estado de venta inválido, stock insuficiente, venta sin turno abierto, pagos que no suman el total, producto o método de pago inactivo, u otra regla de negocio (`IllegalArgumentException`) |
 | `401` | Credenciales inválidas, token ausente, expirado o inválido |
 | `403` | Usuario autenticado sin el rol requerido o que intenta operar sobre un recurso ajeno |
-| `404` | Producto, categoría, marca, proveedor, cliente, movimiento, turno, método de pago, venta, rol o usuario inexistente |
+| `404` | Producto, categoría, marca, proveedor, cliente, movimiento, turno, método de pago, venta, rol o usuario inexistente, o ruta desconocida |
+| `405` | Método HTTP no soportado por el recurso |
 | `409` | SKU, código de barras, nombre, documento fiscal, documento de cliente, email o nombre de rol duplicado, o conflicto de integridad en base de datos |
+| `415` | `Content-Type` no soportado |
 | `500` | Error no controlado |
 
 La documentación interactiva de OpenAPI está disponible en `/swagger-ui.html` y el documento
-JSON en `/v3/api-docs`.
+JSON en `/v3/api-docs`. El health check público está en `GET /actuator/health`.
 
 ## Trazabilidad
 
@@ -622,6 +638,29 @@ y la devuelve en la respuesta. El patrón de log configurado en `application.yam
   rol inexistente o inactivo y duplicados de roles con Mockito.
 - `ApiApplicationTests`: verificación de arranque del contexto, aplicación de Liquibase y
   bootstrap de roles y administrador.
+
+## Estado del MVP
+
+Módulos implementados:
+
+- Catálogo: categorías, marcas, proveedores y productos con búsqueda y borrado lógico.
+- Inventario: Kardex de entradas, salidas y ajustes con actualización transaccional de stock.
+- Clientes: CRUD con documento único y búsqueda por documento, nombre, email o teléfono.
+- Seguridad: usuarios, roles, login JWT y autorización por rol.
+- Caja: apertura y cierre de turnos, con un solo turno abierto y arqueo de efectivo.
+- Ventas: ticket con detalle, pagos mixtos, cálculo de impuestos/descuentos y descuento de stock.
+- Reportes: resumen de ventas, ventas por método de pago, productos más vendidos, stock bajo,
+  cierre por turno y ventas por día.
+
+Alcance y limitaciones conocidas:
+
+- Los métodos de pago (`Efectivo`, `Tarjeta`, `Transferencia`) vienen precargados por Liquibase;
+  todavía no tienen CRUD por API.
+- Las ventas solo se crean y consultan: no hay anulación, devolución ni notas de crédito.
+- Los reportes son de solo lectura y no incluyen exportación a CSV/PDF.
+- JWT es stateless: un token ya emitido conserva sus roles hasta que expira.
+- El sistema asume una sola caja física (un único turno abierto a la vez).
+- El campo `pin` de usuarios está reservado en la base pero no se expone en la API.
 
 ## Convenciones
 

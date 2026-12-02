@@ -6,10 +6,14 @@ import com.pos.api.domain.exception.RecursoNoEncontradoException;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.http.converter.HttpMessageNotReadableException;
+import org.springframework.web.HttpMediaTypeNotSupportedException;
+import org.springframework.web.HttpRequestMethodNotSupportedException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ControllerAdvice;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
+import org.springframework.web.servlet.resource.NoResourceFoundException;
 
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -42,6 +46,15 @@ public class GlobalExceptionHandler {
         Map<String, Object> body = new LinkedHashMap<>();
         body.put("status", HttpStatus.BAD_REQUEST.value());
         body.put("errors", "Valor inválido para el parámetro '" + ex.getName() + "'.");
+        return ResponseEntity.badRequest().body(body);
+    }
+
+    /** Cuerpo JSON ausente o mal formado: responde 400. */
+    @ExceptionHandler(value = {HttpMessageNotReadableException.class})
+    public ResponseEntity<Map<String, Object>> handleCuerpoInvalido(HttpMessageNotReadableException ex) {
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("status", HttpStatus.BAD_REQUEST.value());
+        body.put("errors", "El cuerpo de la solicitud no es válido.");
         return ResponseEntity.badRequest().body(body);
     }
 
@@ -81,16 +94,41 @@ public class GlobalExceptionHandler {
         return ResponseEntity.status(HttpStatus.CONFLICT).body(body);
     }
 
-    /**
-     * Violaciones de integridad detectadas por la base de datos (por ejemplo, una
-     * restricción única que la validación de aplicación no alcanzó a cubrir): responde 409.
-     */
+    /** Violaciones de integridad detectadas por la base de datos (por ejemplo, una
+     * restricción única que la validación de aplicación no alcanzó a cubrir): responde 409. */
     @ExceptionHandler(value = {DataIntegrityViolationException.class})
     public ResponseEntity<Map<String, Object>> handleIntegridad(DataIntegrityViolationException ex) {
         Map<String, Object> body = new LinkedHashMap<>();
         body.put("status", HttpStatus.CONFLICT.value());
         body.put("errors", "El registro entra en conflicto con datos existentes.");
         return ResponseEntity.status(HttpStatus.CONFLICT).body(body);
+    }
+
+    /** Ruta inexistente: responde 404 en JSON en lugar de 500. */
+    @ExceptionHandler(value = {NoResourceFoundException.class})
+    public ResponseEntity<Map<String, Object>> handleRutaInexistente(NoResourceFoundException ex) {
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("status", HttpStatus.NOT_FOUND.value());
+        body.put("errors", "No existe el recurso solicitado.");
+        return ResponseEntity.status(HttpStatus.NOT_FOUND).body(body);
+    }
+
+    /** Método HTTP no soportado por el recurso: responde 405. */
+    @ExceptionHandler(value = {HttpRequestMethodNotSupportedException.class})
+    public ResponseEntity<Map<String, Object>> handleMetodoNoSoportado(HttpRequestMethodNotSupportedException ex) {
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("status", HttpStatus.METHOD_NOT_ALLOWED.value());
+        body.put("errors", "Método HTTP no permitido para este recurso.");
+        return ResponseEntity.status(HttpStatus.METHOD_NOT_ALLOWED).body(body);
+    }
+
+    /** Content-Type no soportado: responde 415. */
+    @ExceptionHandler(value = {HttpMediaTypeNotSupportedException.class})
+    public ResponseEntity<Map<String, Object>> handleTipoContenido(HttpMediaTypeNotSupportedException ex) {
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("status", HttpStatus.UNSUPPORTED_MEDIA_TYPE.value());
+        body.put("errors", "Tipo de contenido no soportado.");
+        return ResponseEntity.status(HttpStatus.UNSUPPORTED_MEDIA_TYPE).body(body);
     }
 
     /** Fallback para excepciones no controladas: responde 500 sin exponer detalles internos. */

@@ -8,7 +8,7 @@ spring:
 
   # 🐘 PostgreSQL
   datasource:
-    url: jdbc:postgresql://localhost:5433/pos_db
+    url: ${DB_URL:jdbc:postgresql://localhost:5433/pos_db}
     username: ${DB_USERNAME:postgres}
     password: ${DB_PASSWORD:postgres}
     driver-class-name: org.postgresql.Driver
@@ -16,7 +16,7 @@ spring:
   jpa:
     hibernate:
       ddl-auto: validate
-    show-sql: true
+    show-sql: false
     open-in-view: false
     properties:
       hibernate:
@@ -37,8 +37,17 @@ security:
 server:
   port: 8080
 
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health
+  endpoint:
+    health:
+      show-details: never
+
 logging:
   pattern:
     console: "%d{yyyy-MM-dd HH:mm:ss.SSS} [%thread] [traceId=%X{traceId:-N/A}] %-5level %logger{36} - %msg%n"
   level:
-    com.pos.api: DEBUG
+    com.pos.api: INFO
