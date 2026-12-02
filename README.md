@@ -158,6 +158,25 @@ Scalar lee el OpenAPI de `/v3/api-docs` y permite probar endpoints con el token.
 
 ## 3. Arquitectura explicada
 
+### Vista general
+
+El backend sigue una arquitectura de **puertos y adaptadores** (hexagonal simplificada):
+
+```mermaid
+flowchart LR
+  Client["Web-Pos / curl"] -->|HTTP JSON + JWT| Web["web<br/>Controllers · DTOs · Mappers"]
+  Web --> App["application<br/>Casos de uso"]
+  App --> Domain["domain<br/>Modelos · Reglas · Puertos"]
+  App -.-> Ports["domain/port<br/>Interfaces"]
+  Ports -.implementa.-> Infra["infrastructure<br/>JPA · Seguridad · Config"]
+  Infra --> DB[("PostgreSQL")]
+```
+
+- **web** recibe HTTP, valida DTOs y traduce a comandos.
+- **application** orquesta los casos de uso y las transacciones.
+- **domain** contiene las reglas y no depende de Spring ni JPA.
+- **infrastructure** implementa los puertos con JPA, BCrypt, JWT y configuración.
+
 ### Capas
 
 ```
@@ -181,6 +200,30 @@ PostgreSQL
 
 La regla de oro es que **el dominio no conoce Spring ni JPA**. Los casos de uso dependen
 de interfaces (puertos) y la infraestructura las implementa.
+
+### Principios de diseño
+
+| Principio | Cómo se aplica |
+|---|---|
+| Dominio aislado | `domain` no importa Spring, JPA ni HTTP |
+| Inversión de dependencias | Los casos de uso dependen de interfaces, no de repositorios concretos |
+| Transacciones en aplicación | `@Transactional` en los casos de uso; rollback ante cualquier error |
+| Servidor como autoridad | Precios, impuestos, descuentos, totales y stock se calculan en el backend |
+| Borrado lógico | Catálogos y clientes usan `esta_activo`; no se borran filas |
+| Esquema versionado | Liquibase es el único dueño del esquema |
+| Seguridad stateless | JWT firmado; el servidor no guarda sesión |
+
+### Mapa de módulos
+
+| Módulo | Modelo / reglas | Caso de uso | Puerto | Controller |
+|---|---|---|---|---|
+| Catálogo | `Producto`, `Categoria`, `Marca`, `Proveedor` | Crear, actualizar, eliminar, consultar | `IProductoDomainRepositoryPort`, `ICategoriaRepositoryPort`, … | `ProductoController`, `CategoriaController`, … |
+| Inventario | `MovimientoStock` | Registrar y consultar Kardex | `IMovimientoStockRepositoryPort` | `MovimientoStockController` |
+| Clientes | `Cliente` | CRUD | `IClienteRepositoryPort` | `ClienteController` |
+| Seguridad | `Usuario`, `Rol` | Login, CRUD, hashing | `IUsuarioRepositoryPort`, `IRolRepositoryPort`, `IPasswordHasherPort` | `AuthController`, `UsuarioController`, `RolController` |
+| Caja | `TurnoCaja` | Abrir, cerrar y consultar turnos | `ITurnoCajaRepositoryPort` | `TurnoCajaController` |
+| Ventas | `Venta`, `DetalleVenta`, `Pago` | Crear, consultar y anular | `IVentaRepositoryPort`, `IPagoRepositoryPort` | `VentaController` |
+| Reportes | `ResumenVentas`, `CierreTurno`, … | Consultas agregadas | `IReporteRepositoryPort` | `ReporteController` |
 
 ### ¿Dónde está cada cosa?
 
@@ -214,6 +257,43 @@ de interfaces (puertos) y la infraestructura las implementa.
 4. **`VentaRepositoryAdapter`** persiste mediante JPA.
 5. **`VentaResponseMapper`** arma la respuesta JSON.
 6. Si algo falla, la transacción hace **rollback** y no se guarda nada.
+
+### Transacciones y concurrencia
+
+- **Crear venta:** una única transacción bloquea los productos con lock pesimista, valida
+  stock y pagos, guarda venta/detalle/pagos y registra el Kardex. Si algo falla, rollback.
+- **Anular venta:** bloquea la venta, valida que el turno siga abierto, repone stock y registra
+  una `ENTRADA` en el Kardex. También es atómico.
+- **Movimientos de stock:** bloquean la fila del producto para evitar carreras entre entradas,
+  salidas y ventas concurrentes.
+- **Turno único:** un índice único parcial en `turnos_caja` impide más de un turno abierto.
+- **Reportes:** consultas de solo lectura (`@Transactional(readOnly = true)`).
+- **Base de datos:** los `CHECK`, `UNIQUE` y `FOREIGN KEY` son la segunda línea de defensa.
+
+### Seguridad en la arquitectura
+
+- `SecurityConfig` define la cadena de filtros, CORS, rutas públicas y roles.
+- `UsuarioDetailsService` carga el usuario y `BCryptPasswordEncoder` valida la contraseña.
+- El login emite un JWT HS256; las peticiones lo validan como resource server.
+- Rutas de administración: `/api/roles/**`, `/api/usuarios/**`, `/api/reportes/**` y
+  `POST /api/ventas/*/anular`.
+- La autorización vive en la capa de seguridad, no en los controllers.
+- JWT es stateless: un token ya emitido conserva sus roles hasta expirar.
+
+### Arquitectura de despliegue
+
+```mermaid
+flowchart LR
+  Browser["Navegador / Web-Pos"] -->|HTTP/HTTPS| Web["Nginx<br/>SPA + proxy /api"]
+  Web -->|/api| API["Spring Boot<br/>API REST"]
+  API -->|JDBC| DB[("PostgreSQL")]
+```
+
+En producción, el frontend se sirve con Nginx y este hace de proxy de `/api` hacia la API.
+La API y PostgreSQL quedan en la red interna de Docker, sin exponerse a Internet.
+El compose de producción y la guía de despliegue están en el README de **Web-Pos**
+(sección “Despliegue en Ubuntu 26 con Docker”); este repositorio aporta el `Dockerfile` de
+la API.
 
 ### Cómo agregar un endpoint (receta)
 
