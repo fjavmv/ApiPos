@@ -26,7 +26,7 @@ import java.util.Locale;
 import java.util.Map;
 
 /**
- * Autenticación por JWT. Es el único endpoint público de la API, junto con Swagger.
+ * Autenticación por JWT. Es el único endpoint público de la API, junto con Scalar y el health check.
  */
 @RestController
 @RequestMapping("/api/auth")

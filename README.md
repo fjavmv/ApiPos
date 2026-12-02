@@ -1,205 +1,550 @@
 # API POS
 
-API REST para la gestión de un punto de venta (POS). Implementa el CRUD de productos y de los
-catálogos de categorías, marcas y proveedores, el Kardex de inventario (entradas, salidas y
-ajustes de stock), la gestión de clientes, la caja con apertura y cierre de turnos, las ventas
-con pagos mixtos y los reportes de ventas e inventario, además de la administración de roles y
-usuarios con autenticación JWT. Incluye listado paginado con búsqueda parcial y búsquedas exactas
-por SKU, código de barras y nombre, con PostgreSQL como base de datos y Liquibase como dueño del
-esquema.
+API REST para gestionar un punto de venta (POS): catálogo, inventario, clientes, caja,
+ventas con pagos mixtos y reportes. Está pensada para que el backend sea fácil de entender,
+probar y extender.
 
-## Stack
+> **Estado:** MVP `v1.0.0-mvp`. Esquema completo de 13 tablas de negocio y 7 migraciones de Liquibase.
+> Documentación interactiva con **Scalar** en `/scalar` y documento OpenAPI en `/v3/api-docs`.
 
-| Componente | Versión / tecnología |
+| Componente | Tecnología |
 |---|---|
-| Java | 25 |
-| Spring Boot | 4.2.0 (Web MVC, Data JPA, Validation, Security) |
+| Lenguaje | Java 25 |
+| Framework | Spring Boot 4.2 (Web MVC, Data JPA, Validation, Security, Actuator) |
 | Autenticación | JWT stateless (HS256) + BCrypt |
 | Base de datos | PostgreSQL 16 |
 | Migraciones | Liquibase |
 | Documentación | springdoc-openapi + Scalar |
-| Build | Maven Wrapper |
-| Virtual threads | Habilitados |
+| Build | Maven Wrapper (`./mvnw`) |
 
-## Arquitectura
+---
 
-El proyecto sigue una separación por capas con dependencias hacia el dominio:
+## Índice
 
-```
-com.pos.api
-├── domain            Modelos, reglas de negocio, puertos y excepciones
-├── application       Casos de uso (orquestación)
-├── infrastructure    Persistencia JPA: entidades, repositorios, mappers y adaptadores
-└── web               Controladores REST, DTOs, mappers y manejo de errores
-```
+1. [¿Qué es este proyecto?](#1-qué-es-este-proyecto)
+2. [Inicio rápido en 5 minutos](#2-inicio-rápido-en-5-minutos)
+3. [Arquitectura explicada](#3-arquitectura-explicada)
+4. [Configuración](#4-configuración)
+5. [Modelo de datos](#5-modelo-de-datos)
+6. [Seguridad y roles](#6-seguridad-y-roles)
+7. [Flujo completo de una venta](#7-flujo-completo-de-una-venta)
+8. [Referencia de endpoints](#8-referencia-de-endpoints)
+9. [Datos de prueba](#9-datos-de-prueba)
+10. [Pruebas](#10-pruebas)
+11. [Solución de problemas](#11-solución-de-problemas)
+12. [Convenciones y contribución](#12-convenciones-y-contribución)
+13. [Glosario](#13-glosario)
+14. [Estado y limitaciones](#14-estado-y-limitaciones)
 
-- El dominio no depende de Spring ni de JPA.
-- Los casos de uso dependen de puertos de dominio: `IProductoDomainRepositoryPort`,
-  `ICategoriaRepositoryPort`, `IMarcaRepositoryPort`, `IProveedorRepositoryPort`,
-  `IClienteRepositoryPort`, `IMovimientoStockRepositoryPort`, `ITurnoCajaRepositoryPort`,
-  `IRolRepositoryPort`, `IUsuarioRepositoryPort`, `IPasswordHasherPort`, `IVentaRepositoryPort`,
-  `IMetodoPagoRepositoryPort`, `IPagoRepositoryPort` e `IReporteRepositoryPort`.
-- Los adaptadores de `infrastructure` implementan esos puertos con Spring Data JPA y
-  Spring Security (BCrypt).
-- `infrastructure.security` concentra la configuración de seguridad, la generación de JWT y
-  el bootstrap de roles y del administrador inicial.
+---
 
-## Requisitos
+## 1. ¿Qué es este proyecto?
 
-- JDK 25
-- Docker y Docker Compose
-- (Opcional) Maven, aunque se recomienda usar `./mvnw`
+Es el backend de un POS. La idea es simple: una tienda abre la caja, vende productos,
+cobra con uno o varios métodos de pago, descuenta stock y al final del día cierra la caja
+comparando el efectivo contado contra el esperado.
 
-## Puesta en marcha
+### Módulos implementados
 
-1. Levantar PostgreSQL:
+| Módulo | Qué resuelve |
+|---|---|
+| Catálogo | CRUD de categorías, marcas, proveedores y productos |
+| Inventario | Kardex de entradas, salidas y ajustes, con stock transaccional |
+| Clientes | CRUD de clientes con documento único |
+| Seguridad | Usuarios, roles, login JWT y autorización por rol |
+| Caja | Apertura y cierre de turnos, arqueo de efectivo |
+| Ventas | Ticket con detalle, pagos mixtos, impuestos y descuentos |
+| Reportes | Resumen de ventas, medios de pago, más vendidos, stock bajo, cierre y ventas por día |
 
-   ```bash
-   docker compose up -d
-   ```
+### Lo que este MVP **no** hace (todavía)
 
-   Contenedor: `pos-postgres` · Base de datos: `pos_db` · Puerto local: `5433`.
+- No anula ventas ni procesa devoluciones.
+- No tiene CRUD de métodos de pago (vienen precargados).
+- No exporta reportes a CSV/PDF.
+- No maneja múltiples sucursales ni múltiples cajas físicas.
+- El campo `pin` de usuarios existe en la base pero no se usa en la API.
 
-2. Ejecutar la aplicación (Liquibase crea el esquema al arrancar):
+Estas limitaciones están detalladas en [Estado y limitaciones](#14-estado-y-limitaciones).
 
-   ```bash
-   ./mvnw spring-boot:run
-   ```
+---
 
-3. La API queda disponible en `http://localhost:8080` y la documentación interactiva con Scalar
-   en `http://localhost:8080/scalar`. El health check público está en
-   `http://localhost:8080/actuator/health`.
+## 2. Inicio rápido en 5 minutos
 
-4. Al primer arranque se crean los roles `Administrador` y `Cajero` y un usuario
-   administrador (`admin@pos.local` / `admin123` por defecto). Cambia estas credenciales en
-   producción con las variables de entorno de la sección siguiente.
+### Requisitos
 
-También puedes empaquetar y ejecutar el jar:
+- **JDK 25** (`java -version` debe mostrar 25).
+- **Docker** y **Docker Compose**.
+- No necesitas Maven instalado: el proyecto incluye `./mvnw`.
+
+### Paso 1 — Levantar PostgreSQL
 
 ```bash
-./mvnw -DskipTests package
-java -jar target/api-0.0.1-SNAPSHOT.jar
+docker compose up -d
 ```
+
+Esto crea el contenedor `pos-postgres` con:
+
+| Dato | Valor |
+|---|---|
+| Base de datos | `pos_db` |
+| Usuario | `postgres` |
+| Contraseña | `postgres` |
+| Puerto local | `5433` (mapea al 5432 del contenedor) |
+
+Verifica que esté arriba:
+
+```bash
+docker ps --filter name=pos-postgres
+```
+
+### Paso 2 — Arrancar la aplicación
+
+```bash
+./mvnw spring-boot:run
+```
+
+En el primer arranque, Liquibase crea todas las tablas y se crean:
+
+- Roles `Administrador` y `Cajero`.
+- Usuario administrador `admin@pos.local` / `admin123`.
+- Métodos de pago `Efectivo`, `Tarjeta` y `Transferencia`.
+
+Para ver el SQL de Hibernate mientras desarrollas:
+
+```bash
+./mvnw spring-boot:run -Dspring-boot.run.profiles=dev
+```
+
+### Paso 3 — Comprobar que está vivo
+
+```bash
+curl http://localhost:8080/actuator/health
+# {"status":"UP"}
+```
+
+### Paso 4 — Login y primer request
 
 ```bash
 TOKEN=$(curl -s -X POST http://localhost:8080/api/auth/login \
   -H "Content-Type: application/json" \
-  -d '{"email":"admin@pos.local","password":"admin123"}' | jq -r .token)
+  -d '{"email":"admin@pos.local","password":"admin123"}' \
+  | python3 -c "import sys,json;print(json.load(sys.stdin)['token'])")
 
-curl http://localhost:8080/api/productos -H "Authorization: Bearer $TOKEN"
+curl http://localhost:8080/api/productos \
+  -H "Authorization: Bearer $TOKEN"
 ```
 
-### Configuración
+Si no tienes `python3`, instala `jq` y usa `| jq -r .token`.
 
-La conexión se define en `src/main/resources/application.yaml` y puede sobreescribirse con
-variables de entorno (hay una plantilla en `.env.example`):
+### Paso 5 — Abrir la documentación interactiva
 
-| Variable | Valor por defecto |
+Abre en el navegador:
+
+```
+http://localhost:8080/scalar
+```
+
+Scalar lee el OpenAPI de `/v3/api-docs` y permite probar endpoints con el token.
+
+> **Importante:** si cambias dependencias (por ejemplo, agregas una librería), debes
+> **detener y volver a arrancar** la aplicación. Recargar clases en caliente no actualiza
+> el classpath de la JVM.
+
+---
+
+## 3. Arquitectura explicada
+
+### Capas
+
+```
+Cliente HTTP
+    │
+    ▼
+web            Controllers, DTOs, mappers de entrada/salida, manejo de errores
+    │
+    ▼
+application    Casos de uso: orquestan reglas y transacciones
+    │
+    ▼
+domain         Modelos, reglas de negocio, puertos (interfaces) y excepciones
+    ▲
+    │
+infrastructure Adaptadores: JPA, repositorios Spring Data, mappers, seguridad, configuración
+    │
+    ▼
+PostgreSQL
+```
+
+La regla de oro es que **el dominio no conoce Spring ni JPA**. Los casos de uso dependen
+de interfaces (puertos) y la infraestructura las implementa.
+
+### ¿Dónde está cada cosa?
+
+| Paquete | Qué encontrarás |
 |---|---|
-| `DB_URL` | `jdbc:postgresql://localhost:5433/pos_db` |
-| `DB_USERNAME` | `postgres` |
-| `DB_PASSWORD` | `postgres` |
-| `JWT_SECRET` | Clave de desarrollo de 32+ bytes (cámbiala en producción) |
-| `JWT_EXPIRATION_MINUTES` | `480` |
-| `ADMIN_NOMBRE` | `Administrador` |
-| `ADMIN_EMAIL` | `admin@pos.local` |
-| `ADMIN_PASSWORD` | `admin123` |
+| `domain/model` | Clases como `Producto`, `Venta`, `TurnoCaja`, `Cliente` y sus reglas |
+| `domain/port` | Interfaces `IProductoDomainRepositoryPort`, `IVentaRepositoryPort`, etc. |
+| `domain/exception` | Excepciones de negocio (`ProductoNoEncontradoException`, etc.) |
+| `application/usecase` | Un caso de uso por acción: `CrearVentaUseCase`, `AbrirTurnoCajaUseCase` |
+| `application/command` | Objetos de entrada de casos de uso complejos (`CrearVentaCommand`) |
+| `infrastructure/persistence` | Entidades JPA, repositorios Spring Data, mappers y adaptadores |
+| `infrastructure/security` | Configuración de Spring Security, JWT, BCrypt y datos iniciales |
+| `infrastructure/config` | Configuración de OpenAPI/Scalar |
+| `web/controller` | Endpoints REST |
+| `web/dto` | Records de entrada y salida de la API |
+| `web/mapper` | Conversión DTO ↔ dominio |
+| `web/exception` | Traducción de excepciones a respuestas JSON |
 
-- `spring.jpa.hibernate.ddl-auto=validate`: Hibernate solo valida el esquema, no lo modifica.
-- Los cambios de esquema se agregan como changesets de Liquibase en
-  `src/main/resources/db/changelog/`.
-- Por defecto el SQL de Hibernate no se imprime. Para desarrollo usa el perfil `dev`:
+### Ejemplo: qué ocurre en `POST /api/ventas`
 
-  ```bash
-  ./mvnw spring-boot:run -Dspring-boot.run.profiles=dev
-  ```
+1. **`VentaController`** recibe el JSON y lo valida con Jakarta Validation.
+2. **`VentaRequestMapper`** convierte el DTO en un `CrearVentaCommand`.
+3. **`CrearVentaUseCase`** abre una transacción y:
+   - Busca el usuario autenticado y el turno abierto.
+   - Bloquea los productos con lock pesimista.
+   - Calcula descuentos, impuestos y total en el servidor.
+   - Valida que los pagos sumen exactamente el total.
+   - Descuenta stock.
+   - Guarda la venta, sus detalles y pagos.
+   - Registra una salida en el Kardex por cada producto.
+4. **`VentaRepositoryAdapter`** persiste mediante JPA.
+5. **`VentaResponseMapper`** arma la respuesta JSON.
+6. Si algo falla, la transacción hace **rollback** y no se guarda nada.
 
-## Datos de ejemplo
+### Cómo agregar un endpoint (receta)
 
-Los scripts de `scripts/` son idempotentes y se ejecutan contra el contenedor.
+1. Crea o modifica el **modelo de dominio** si hay una regla nueva.
+2. Agrega el método al **puerto** (`domain/port`).
+3. Implementa el método en el **adaptador** (`infrastructure/persistence/adapters`).
+4. Crea el **caso de uso** en `application/usecase`.
+5. Crea los **DTOs** de entrada/salida en `web/dto` y sus **mappers**.
+6. Agrega el endpoint en el **controller**.
+7. Escribe una **prueba unitaria** del caso de uso.
+8. Si cambia el esquema, crea un **nuevo changeset** de Liquibase (nunca edites uno ya aplicado).
+9. Actualiza este README y, si aplica, `docs/modelo-de-datos.md`.
 
-### Script completo (recomendado para pruebas)
+---
 
-Puebla catálogos y productos en un solo paso:
+## 4. Configuración
 
-```bash
-docker exec -i pos-postgres psql -U postgres -d pos_db -v ON_ERROR_STOP=1 \
-  -f - < scripts/seed-datos-prueba.sql
-```
+La configuración principal está en `src/main/resources/application.yaml`.
 
-### Scripts por etapa
+### Variables de entorno
 
-Si prefieres cargar los datos por separado:
+Hay una plantilla en `.env.example`. Spring Boot no lee `.env` automáticamente: expórtalo
+desde tu shell, IDE o Docker.
 
-```bash
-# 1) Una categoría, una marca y un proveedor
-docker exec -i pos-postgres psql -U postgres -d pos_db -v ON_ERROR_STOP=1 \
-  -f - < scripts/seed-catalogos.sql
-
-# 2) Diez productos que usan esos catálogos
-docker exec -i pos-postgres psql -U postgres -d pos_db -v ON_ERROR_STOP=1 \
-  -f - < scripts/seed-productos.sql
-```
-
-### Consultas directas (un registro por tabla)
-
-Si solo necesitas insertar un registro de cada catálogo, ejecuta estas sentencias en orden
-(desde `psql`, DBeaver o cualquier cliente SQL):
-
-```sql
-INSERT INTO categorias (categoria_id, nombre, esta_activo, fecha_alta, ultima_actualizacion)
-VALUES ('11111111-1111-1111-1111-111111111111', 'Bebidas', true, NOW(), NOW());
-
-INSERT INTO marcas (marca_id, nombre, esta_activo, fecha_alta, ultima_actualizacion)
-VALUES ('22222222-2222-2222-2222-222222222222', 'Marca Demo', true, NOW(), NOW());
-
-INSERT INTO proveedores (proveedor_id, nombre, documento_fiscal, direccion, telefono, email, contacto, esta_activo, fecha_alta, ultima_actualizacion)
-VALUES (
-    '33333333-3333-3333-3333-333333333333',
-    'Proveedor Demo',
-    '123456789',
-    'Calle 123 #45-67',
-    '3001234567',
-    'proveedor.demo@example.com',
-    'Juan Perez',
-    true,
-    NOW(),
-    NOW()
-);
-```
-
-> Si las ejecutas dos veces fallarán por clave primaria duplicada. Para hacerlas reejecutables,
-> agrega `ON CONFLICT DO NOTHING;` al final de cada sentencia.
-
-### Datos incluidos
-
-UUID de catálogos usados por los productos de ejemplo:
-
-| Entidad | UUID | Nombre |
+| Variable | Valor por defecto | Descripción |
 |---|---|---|
-| Categoría | `11111111-1111-1111-1111-111111111111` | Bebidas |
-| Marca | `22222222-2222-2222-2222-222222222222` | Marca Demo |
-| Proveedor | `33333333-3333-3333-3333-333333333333` | Proveedor Demo |
+| `DB_URL` | `jdbc:postgresql://localhost:5433/pos_db` | URL JDBC |
+| `DB_USERNAME` | `postgres` | Usuario de base de datos |
+| `DB_PASSWORD` | `postgres` | Contraseña |
+| `JWT_SECRET` | Clave de desarrollo de 32+ bytes | Firma de los tokens; cámbiala en producción |
+| `JWT_EXPIRATION_MINUTES` | `480` | Vigencia del token (8 horas) |
+| `ADMIN_NOMBRE` | `Administrador` | Nombre del admin inicial |
+| `ADMIN_EMAIL` | `admin@pos.local` | Email del admin inicial |
+| `ADMIN_PASSWORD` | `admin123` | Contraseña del admin inicial |
 
-Productos de ejemplo (`BEB-001` a `BEB-010`), todos activos, visibles en POS y asociados a los catálogos anteriores. Un producto (`BEB-003`) incluye `descuento_porcentaje = 5.00` como caso de prueba.
+### Perfiles
 
-Liquibase precarga los métodos de pago `Efectivo`, `Tarjeta` y `Transferencia`; no se administran por API en esta etapa.
-
-### Verificación
+| Perfil | Qué cambia |
+|---|---|
+| `default` | Logs `INFO`, sin SQL, pensado para uso normal |
+| `dev` | SQL de Hibernate y logs `DEBUG` de `com.pos.api` |
 
 ```bash
-docker exec pos-postgres psql -U postgres -d pos_db -c \
-  "SELECT COUNT(*) AS categorias FROM categorias; \
-   SELECT COUNT(*) AS marcas FROM marcas; \
-   SELECT COUNT(*) AS proveedores FROM proveedores; \
-   SELECT COUNT(*) AS productos FROM productos;"
+./mvnw spring-boot:run -Dspring-boot.run.profiles=dev
 ```
 
-## Endpoints
+### Otros ajustes
 
-Salvo `POST /api/auth/login`, la documentación OpenAPI y las peticiones `OPTIONS`, todos los
-endpoints exigen la cabecera `Authorization: Bearer <token>`. Los recursos `/api/roles/**`,
-`/api/usuarios/**` y `/api/reportes/**` requieren el rol `Administrador`.
+- `spring.jpa.hibernate.ddl-auto=validate`: Hibernate **valida** el esquema, no lo crea.
+- `spring.jpa.open-in-view=false`: evita consultas perezosas fuera de la transacción.
+- `server.port=8080` (se puede sobreescribir con `SERVER_PORT`).
+- `scalar.enabled=true`, `scalar.path=/scalar`, `scalar.url=/v3/api-docs`.
+- `management.endpoints.web.exposure.include=health`: solo se expone el health check.
+
+---
+
+## 5. Modelo de datos
+
+El esquema tiene **13 tablas de negocio** agrupadas en 5 módulos. El diccionario completo, con todas
+las columnas, tipos, índices y restricciones, está en
+[`docs/modelo-de-datos.md`](docs/modelo-de-datos.md).
+
+### Diagrama de relaciones
+
+```mermaid
+erDiagram
+    CATEGORIAS      ||--o{ PRODUCTOS          : clasifica
+    MARCAS          ||--o{ PRODUCTOS          : fabrica
+    PROVEEDORES     ||--o{ PRODUCTOS          : suministra
+    PRODUCTOS       ||--o{ MOVIMIENTOS_STOCK  : registra
+    USUARIOS        ||--o{ MOVIMIENTOS_STOCK  : autor
+    VENTAS          ||--o{ MOVIMIENTOS_STOCK  : genera
+    ROLES           ||--o{ USUARIOS           : asigna
+    USUARIOS        ||--o{ TURNOS_CAJA        : abre
+    USUARIOS        ||--o{ VENTAS             : cobra
+    CLIENTES        ||--o{ VENTAS             : compra
+    TURNOS_CAJA     ||--o{ VENTAS             : agrupa
+    VENTAS          ||--o{ DETALLE_VENTAS     : contiene
+    VENTAS          ||--o{ PAGOS              : tiene
+    METODOS_PAGO    ||--o{ PAGOS              : clasifica
+```
+
+### Convenciones importantes
+
+- **Claves primarias UUID** con nombre `<entidad>_id`. Las genera la aplicación
+  (`GenerationType.UUID`), no la base de datos.
+- **Auditoría**: todas las tablas tienen `fecha_alta` y `ultima_actualizacion`.
+- **Borrado lógico**: catálogos y clientes usan `esta_activo`; nunca se borran filas.
+- **Historial**: ventas, detalles, pagos y movimientos de stock **no** se borran.
+- **Dinero**: `NUMERIC(10,2)` / `DECIMAL(10,2)`. Nunca uses `float` para dinero.
+- **Fechas**: `timestamp without time zone`; la aplicación usa `LocalDateTime`.
+- **Zona horaria**: el servidor y la base deben compartir zona horaria.
+
+### Reglas de negocio clave
+
+| Regla | Dónde vive |
+|---|---|
+| `ENTRADA` suma stock, `SALIDA` resta y exige stock suficiente, `AJUSTE` fija el stock | `MovimientoStock` / `RegistrarMovimientoStockUseCase` |
+| Los pagos deben sumar exactamente el total de la venta | `CrearVentaUseCase` |
+| El total se calcula en el servidor, nunca se confía en el precio del cliente | `CrearVentaUseCase` |
+| Solo puede existir un turno de caja abierto | Índice único parcial + `AbrirTurnoCajaUseCase` |
+| Solo el autor del turno o un `Administrador` pueden cerrarlo | `CerrarTurnoCajaUseCase` |
+| El documento de cliente es único y se normaliza a mayúsculas | `CrearClienteUseCase` |
+| El SKU y el código de barras son únicos | `Producto` + validaciones de caso de uso |
+| Un producto inactivo no se puede vender | `CrearVentaUseCase` |
+
+### Cálculo de una venta
+
+Para cada línea:
+
+```
+base       = precio_venta × cantidad
+descuento  = base × (descuento_porcentaje / 100)
+subtotal   = base − descuento
+impuesto   = subtotal × (tasa_impuesto / 100)
+total      = Σ subtotal + Σ impuesto
+```
+
+`ventas.subtotal` guarda la suma de las bases (antes de descuento), `total_descuentos` la
+suma de descuentos, `total_impuestos` la suma de impuestos y `total` el monto final.
+Cada `detalle_ventas.subtotal` guarda el neto de descuento **sin** impuesto.
+
+---
+
+## 6. Seguridad y roles
+
+### Cómo funciona el login
+
+1. El cliente envía `POST /api/auth/login` con email y contraseña.
+2. Spring Security valida la contraseña contra el hash BCrypt de `usuarios.password_hash`.
+3. Si es correcta, `JwtService` emite un token firmado HS256 con:
+   - `sub` = email
+   - `roles` = nombres de rol
+   - `iat` / `exp`
+4. El cliente envía el token en cada request:
+
+   ```http
+   Authorization: Bearer <token>
+   ```
+
+5. Un filtro de Spring Security valida firma y expiración y carga los roles.
+6. Si el token falta o es inválido → `401`. Si el rol no alcanza → `403`.
+
+### Roles
+
+| Rol | Permisos |
+|---|---|
+| `Administrador` | Todo: catálogos, inventario, clientes, caja, ventas, usuarios, roles y reportes |
+| `Cajero` | Todo el resto de la API: catálogos, inventario, clientes, caja, ventas y consultas. **No** puede administrar usuarios, roles ni ver reportes |
+
+Rutas restringidas a `Administrador`:
+
+```
+/api/roles/**
+/api/usuarios/**
+/api/reportes/**
+```
+
+### Usuario administrador inicial
+
+Se crea solo si el email no existe, usando `ADMIN_EMAIL` y `ADMIN_PASSWORD`. Cámbialos en
+producción. Si el usuario ya existe, la aplicación **no** actualiza su contraseña.
+
+### Detalle importante: JWT es stateless
+
+Un token ya emitido conserva los roles con los que se creó hasta que expira. Si desactivas
+un usuario o le cambias el rol, el token anterior seguirá funcionando hasta su vencimiento.
+Para producción, considera tokens de corta duración o una lista de revocación.
+
+---
+
+## 7. Flujo completo de una venta
+
+Este es el camino feliz de una venta, pensado para probar el MVP de punta a punta.
+
+### Paso 1 — Login como administrador
+
+```bash
+ADMIN=$(curl -s -X POST http://localhost:8080/api/auth/login \
+  -H "Content-Type: application/json" \
+  -d '{"email":"admin@pos.local","password":"admin123"}' \
+  | python3 -c "import sys,json;print(json.load(sys.stdin)['token'])")
+```
+
+### Paso 2 — Crear un cajero (opcional)
+
+Primero necesitas el `rolId` de `Cajero`:
+
+```bash
+curl http://localhost:8080/api/roles -H "Authorization: Bearer $ADMIN"
+```
+
+Luego crea el usuario:
+
+```bash
+curl -X POST http://localhost:8080/api/usuarios \
+  -H "Authorization: Bearer $ADMIN" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "nombre": "Cajero Demo",
+    "email": "cajero@pos.local",
+    "password": "cajero123",
+    "rolId": "<ROL_ID_CAJERO>"
+  }'
+```
+
+Inicia sesión como cajero:
+
+```bash
+CAJERO=$(curl -s -X POST http://localhost:8080/api/auth/login \
+  -H "Content-Type: application/json" \
+  -d '{"email":"cajero@pos.local","password":"cajero123"}' \
+  | python3 -c "import sys,json;print(json.load(sys.stdin)['token'])")
+```
+
+### Paso 3 — Abrir el turno de caja
+
+```bash
+curl -X POST http://localhost:8080/api/turnos-caja/abrir \
+  -H "Authorization: Bearer $CAJERO" \
+  -H "Content-Type: application/json" \
+  -d '{"montoInicial": 100.00}'
+```
+
+Guarda el `turnoCajaId` de la respuesta. Solo puede haber un turno abierto.
+
+### Paso 4 — Crear un cliente (opcional)
+
+Si no envías `clienteId`, la venta queda como **Consumidor Final**.
+
+```bash
+curl -X POST http://localhost:8080/api/clientes \
+  -H "Authorization: Bearer $ADMIN" \
+  -H "Content-Type: application/json" \
+  -d '{"documento": "20123456789", "nombre": "Javier Pérez"}'
+```
+
+### Paso 5 — Consultar productos
+
+```bash
+curl "http://localhost:8080/api/productos?q=agua" \
+  -H "Authorization: Bearer $CAJERO"
+```
+
+Necesitas los `productoId` y el `precioVenta`. Recuerda que los precios son **sin impuesto**.
+
+### Paso 6 — Registrar la venta
+
+Supongamos dos productos:
+
+- `BEB-001` a `2000.00` × 2 = `4000.00`
+- `BEB-002` a `3000.00` × 1 = `3000.00`
+- Total = `7000.00`
+- Pagos: `3500.00` en efectivo + `3500.00` con tarjeta
+
+```bash
+curl -X POST http://localhost:8080/api/ventas \
+  -H "Authorization: Bearer $CAJERO" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "clienteId": "<CLIENTE_ID>",
+    "items": [
+      {"productoId": "<BEB-001_ID>", "cantidad": 2},
+      {"productoId": "<BEB-002_ID>", "cantidad": 1}
+    ],
+    "pagos": [
+      {"metodoPagoId": "<EFECTIVO_ID>", "monto": 3500.00},
+      {"metodoPagoId": "<TARJETA_ID>", "monto": 3500.00, "referencia": "REF-1"}
+    ]
+  }'
+```
+
+La respuesta incluye `numeroTicket` (por ejemplo `TICK-000001`), totales, detalles y pagos.
+Si los pagos no suman el total, la API responde `400`.
+
+### Paso 7 — Consultar la venta
+
+```bash
+curl http://localhost:8080/api/ventas/ticket/TICK-000001 \
+  -H "Authorization: Bearer $CAJERO"
+```
+
+### Paso 8 — Ver reportes (solo admin)
+
+```bash
+curl "http://localhost:8080/api/reportes/resumen-ventas" \
+  -H "Authorization: Bearer $ADMIN"
+
+curl "http://localhost:8080/api/reportes/productos-mas-vendidos?limite=5" \
+  -H "Authorization: Bearer $ADMIN"
+
+curl "http://localhost:8080/api/reportes/ventas-por-dia?desde=2026-12-01&hasta=2026-12-31" \
+  -H "Authorization: Bearer $ADMIN"
+
+curl "http://localhost:8080/api/reportes/cierre-turno/<TURNO_CAJA_ID>" \
+  -H "Authorization: Bearer $ADMIN"
+```
+
+### Paso 9 — Cerrar el turno
+
+El sistema calcula `montoFinalSistema = montoInicial + efectivo cobrado`. Si abriste con
+`100.00` y cobraste `3500.00` en efectivo, el esperado es `3600.00`.
+
+```bash
+curl -X PUT http://localhost:8080/api/turnos-caja/<TURNO_CAJA_ID>/cerrar \
+  -H "Authorization: Bearer $CAJERO" \
+  -H "Content-Type: application/json" \
+  -d '{"montoFinalReal": 3600.00}'
+```
+
+La respuesta incluye `diferencia = montoFinalReal − montoFinalSistema`. `0.00` significa
+que la caja cuadró.
+
+> El turno debe estar abierto para vender. Si intentas vender sin turno, recibes `400`.
+
+---
+
+## 8. Referencia de endpoints
+
+### Convenciones generales
+
+- Base URL local: `http://localhost:8080`.
+- Todos los endpoints, salvo `POST /api/auth/login`, `/scalar`, `/v3/api-docs` y
+  `/actuator/health`, requieren `Authorization: Bearer <token>`.
+- Los listados paginados aceptan `page` (desde 0), `size` (máximo 100) y `q` para búsqueda.
+- Los catálogos devuelven solo activos por defecto; usa `incluirInactivos=true`.
+- Las fechas de reportes son `YYYY-MM-DD` inclusivas.
+- Los errores tienen el formato:
+
+  ```json
+  {
+    "status": 400,
+    "errors": ["sku: SKU es obligatorio."]
+  }
+  ```
 
 ### Autenticación
 
@@ -207,7 +552,7 @@ Base: `/api/auth`
 
 | Método | Ruta | Descripción | Respuestas |
 |---|---|---|---|
-| `POST` | `/api/auth/login` | Validar email y contraseña y emitir un JWT | `200`, `400`, `401` |
+| `POST` | `/api/auth/login` | Valida email/contraseña y emite un JWT | `200`, `400`, `401` |
 
 ```bash
 curl -X POST http://localhost:8080/api/auth/login \
@@ -215,58 +560,58 @@ curl -X POST http://localhost:8080/api/auth/login \
   -d '{"email":"admin@pos.local","password":"admin123"}'
 ```
 
+Respuesta:
+
 ```json
 {
   "token": "eyJhbGciOiJIUzI1NiJ9...",
   "tipo": "Bearer",
   "expiraEnSegundos": 28800,
-  "usuarioId": "fa0be86a-f810-4e1c-8c1e-cf38ae105d55",
+  "usuarioId": "…",
   "nombre": "Administrador",
   "email": "admin@pos.local",
   "rol": "Administrador"
 }
 ```
 
-- El token es stateless y se valida en cada petición; no hay sesión ni cookie.
-- El subject es el email normalizado y el claim `roles` alimenta la autorización.
-- Un usuario inactivo o con un rol inactivo no puede iniciar sesión.
-- Al desactivar un usuario o cambiar su rol, los tokens ya emitidos siguen siendo válidos
-  hasta su expiración; para revocación inmediata habría que añadir lista de revocación.
-
 ### Roles
 
-Base: `/api/roles` · requiere rol `Administrador`
+Base: `/api/roles` · solo `Administrador`
 
 | Método | Ruta | Descripción | Respuestas |
 |---|---|---|---|
 | `POST` | `/api/roles` | Crear rol | `201`, `400`, `409` |
-| `GET` | `/api/roles?q=&incluirInactivos=false&page=0&size=20` | Listar roles paginados con búsqueda por nombre | `200` |
+| `GET` | `/api/roles?q=&incluirInactivos=&page=&size=` | Listar roles | `200` |
 | `GET` | `/api/roles/{rolId}` | Buscar por id | `200`, `404` |
-| `PUT` | `/api/roles/{rolId}` | Actualizar rol (`estaActivo` opcional) | `200`, `400`, `404`, `409` |
+| `PUT` | `/api/roles/{rolId}` | Actualizar (`estaActivo` opcional) | `200`, `400`, `404`, `409` |
 | `DELETE` | `/api/roles/{rolId}` | Borrado lógico | `204`, `404` |
 
-- El nombre es único sin distinguir mayúsculas.
-- Al crear, el rol siempre queda activo.
-- El borrado lógico no impide que el rol se siga mostrando en usuarios existentes.
+```json
+{"nombre": "Supervisor"}
+```
 
 ### Usuarios
 
-Base: `/api/usuarios` · requiere rol `Administrador`
+Base: `/api/usuarios` · solo `Administrador`
 
 | Método | Ruta | Descripción | Respuestas |
 |---|---|---|---|
-| `POST` | `/api/usuarios` | Crear usuario con contraseña hasheada | `201`, `400`, `404`, `409` |
-| `GET` | `/api/usuarios?q=&incluirInactivos=false&page=0&size=20` | Listar usuarios paginados con búsqueda por nombre o email | `200` |
+| `POST` | `/api/usuarios` | Crear usuario | `201`, `400`, `404`, `409` |
+| `GET` | `/api/usuarios?q=&incluirInactivos=&page=&size=` | Listar usuarios | `200` |
 | `GET` | `/api/usuarios/{usuarioId}` | Buscar por id | `200`, `404` |
-| `PUT` | `/api/usuarios/{usuarioId}` | Actualizar usuario; `password` y `estaActivo` son opcionales | `200`, `400`, `404`, `409` |
+| `PUT` | `/api/usuarios/{usuarioId}` | Actualizar (`password` y `estaActivo` opcionales) | `200`, `400`, `404`, `409` |
 | `DELETE` | `/api/usuarios/{usuarioId}` | Borrado lógico | `204`, `404` |
 
-- El email se normaliza a minúsculas y es único.
-- La contraseña se recibe en texto plano y se guarda como hash BCrypt; nunca se devuelve.
-- La contraseña debe tener entre 8 y 72 caracteres (límite de BCrypt).
-- El rol debe existir y estar activo.
-- El campo `pin` existe en la tabla para acceso rápido en caja, pero aún no se expone en la
-  API ni se usa para autenticar.
+```json
+{
+  "nombre": "Cajero Demo",
+  "email": "cajero@pos.local",
+  "password": "cajero123",
+  "rolId": "…"
+}
+```
+
+La contraseña se hashea con BCrypt y nunca se devuelve en las respuestas.
 
 ### Productos
 
@@ -275,20 +620,37 @@ Base: `/api/productos`
 | Método | Ruta | Descripción | Respuestas |
 |---|---|---|---|
 | `POST` | `/api/productos` | Crear producto | `201`, `400`, `404`, `409` |
-| `GET` | `/api/productos?q=&incluirInactivos=false&page=0&size=20` | Listar productos de forma paginada con búsqueda parcial | `200` |
+| `GET` | `/api/productos?q=&incluirInactivos=&page=&size=` | Listar y buscar por nombre/SKU/código | `200` |
 | `GET` | `/api/productos/{productoId}` | Buscar por id | `200`, `404` |
-| `GET` | `/api/productos/sku/{sku}` | Buscar por SKU | `200`, `404` |
+| `GET` | `/api/productos/sku/{sku}` | Buscar por SKU exacto | `200`, `404` |
 | `GET` | `/api/productos/codigo-barras/{codigoBarras}` | Buscar por código de barras | `200`, `404` |
 | `GET` | `/api/productos/nombre/{nombre}` | Buscar por nombre exacto | `200`, `404` |
-| `PUT` | `/api/productos/{productoId}` | Actualizar producto | `200`, `400`, `404`, `409` |
+| `PUT` | `/api/productos/{productoId}` | Actualizar (`mostrarEnPos` y `estaActivo` opcionales) | `200`, `400`, `404`, `409` |
 | `DELETE` | `/api/productos/{productoId}` | Borrado lógico | `204`, `404` |
 
-- `q` busca de forma parcial e insensible a mayúsculas en nombre, SKU y código de barras.
-- El listado devuelve solo productos activos; usa `incluirInactivos=true` para ver los desactivados.
-- `size` se limita a `100`; `page` comienza en `0`.
-- Al crear, el producto siempre queda con `mostrarEnPos=true` y `estaActivo=true`; el DTO de
-  creación no acepta esos campos.
-- En la actualización `mostrarEnPos` y `estaActivo` son opcionales y toman `true` si se omiten.
+```json
+{
+  "sku": "BEB-011",
+  "codigoBarras": "7501000000011",
+  "nombre": "Agua Saborizada 600 ml",
+  "descripcion": "Bebida saborizada",
+  "categoriaId": "11111111-1111-1111-1111-111111111111",
+  "marcaId": "22222222-2222-2222-2222-222222222222",
+  "proveedorId": "33333333-3333-3333-3333-333333333333",
+  "presentacion": "Botella 600 ml",
+  "precioCompra": 1500.00,
+  "precioVenta": 2500.00,
+  "tasaImpuesto": 0.00,
+  "stockActual": 50,
+  "stockMinimo": 10,
+  "descuentoPorcentaje": 0.00
+}
+```
+
+- `precioCompra` y `precioVenta` deben ser mayores a `0`.
+- `tasaImpuesto` y `descuentoPorcentaje` van entre `0` y `100`.
+- `marcaId` y `proveedorId` son opcionales; `categoriaId` es obligatorio.
+- Al crear, el producto queda activo y visible en POS.
 
 ### Categorías
 
@@ -296,23 +658,23 @@ Base: `/api/categorias`
 
 | Método | Ruta | Descripción | Respuestas |
 |---|---|---|---|
-| `POST` | `/api/categorias` | Crear categoría | `201`, `400`, `409` |
-| `GET` | `/api/categorias?q=&incluirInactivos=false&page=0&size=20` | Listar categorías paginadas con búsqueda por nombre | `200` |
+| `POST` | `/api/categorias` | Crear | `201`, `400`, `409` |
+| `GET` | `/api/categorias?q=&incluirInactivos=&page=&size=` | Listar | `200` |
 | `GET` | `/api/categorias/{categoriaId}` | Buscar por id | `200`, `404` |
-| `PUT` | `/api/categorias/{categoriaId}` | Actualizar categoría (`estaActivo` opcional) | `200`, `400`, `404`, `409` |
+| `PUT` | `/api/categorias/{categoriaId}` | Actualizar (`estaActivo` opcional) | `200`, `400`, `404`, `409` |
 | `DELETE` | `/api/categorias/{categoriaId}` | Borrado lógico | `204`, `404` |
+
+```json
+{"nombre": "Bebidas"}
+```
 
 ### Marcas
 
-Base: `/api/marcas`
+Base: `/api/marcas` — mismas rutas y reglas que categorías.
 
-| Método | Ruta | Descripción | Respuestas |
-|---|---|---|---|
-| `POST` | `/api/marcas` | Crear marca | `201`, `400`, `409` |
-| `GET` | `/api/marcas?q=&incluirInactivos=false&page=0&size=20` | Listar marcas paginadas con búsqueda por nombre | `200` |
-| `GET` | `/api/marcas/{marcaId}` | Buscar por id | `200`, `404` |
-| `PUT` | `/api/marcas/{marcaId}` | Actualizar marca (`estaActivo` opcional) | `200`, `400`, `404`, `409` |
-| `DELETE` | `/api/marcas/{marcaId}` | Borrado lógico | `204`, `404` |
+```json
+{"nombre": "Coca-Cola"}
+```
 
 ### Proveedores
 
@@ -320,14 +682,22 @@ Base: `/api/proveedores`
 
 | Método | Ruta | Descripción | Respuestas |
 |---|---|---|---|
-| `POST` | `/api/proveedores` | Crear proveedor | `201`, `400`, `409` |
-| `GET` | `/api/proveedores?q=&incluirInactivos=false&page=0&size=20` | Listar proveedores paginados con búsqueda por nombre, documento o email | `200` |
+| `POST` | `/api/proveedores` | Crear | `201`, `400`, `409` |
+| `GET` | `/api/proveedores?q=&incluirInactivos=&page=&size=` | Listar | `200` |
 | `GET` | `/api/proveedores/{proveedorId}` | Buscar por id | `200`, `404` |
-| `PUT` | `/api/proveedores/{proveedorId}` | Actualizar proveedor (`estaActivo` opcional) | `200`, `400`, `404`, `409` |
+| `PUT` | `/api/proveedores/{proveedorId}` | Actualizar (`estaActivo` opcional) | `200`, `400`, `404`, `409` |
 | `DELETE` | `/api/proveedores/{proveedorId}` | Borrado lógico | `204`, `404` |
 
-Todos los listados de catálogos devuelven solo registros activos por defecto; usa
-`incluirInactivos=true` para incluir los desactivados.
+```json
+{
+  "nombre": "Proveedor Demo",
+  "documentoFiscal": "123456789",
+  "direccion": "Calle 123 #45-67",
+  "telefono": "3001234567",
+  "email": "proveedor.demo@example.com",
+  "contacto": "Juan Pérez"
+}
+```
 
 ### Clientes
 
@@ -335,32 +705,26 @@ Base: `/api/clientes`
 
 | Método | Ruta | Descripción | Respuestas |
 |---|---|---|---|
-| `POST` | `/api/clientes` | Crear cliente | `201`, `400`, `409` |
-| `GET` | `/api/clientes?q=&incluirInactivos=false&page=0&size=20` | Listar clientes paginados con búsqueda por nombre, documento, email o teléfono | `200` |
+| `POST` | `/api/clientes` | Crear | `201`, `400`, `409` |
+| `GET` | `/api/clientes?q=&incluirInactivos=&page=&size=` | Buscar por nombre, documento, email o teléfono | `200` |
 | `GET` | `/api/clientes/{clienteId}` | Buscar por id | `200`, `404` |
 | `GET` | `/api/clientes/documento/{documento}` | Buscar por documento exacto | `200`, `404` |
-| `PUT` | `/api/clientes/{clienteId}` | Actualizar cliente (`estaActivo` opcional) | `200`, `400`, `404`, `409` |
+| `PUT` | `/api/clientes/{clienteId}` | Actualizar (`estaActivo` opcional) | `200`, `400`, `404`, `409` |
 | `DELETE` | `/api/clientes/{clienteId}` | Borrado lógico | `204`, `404` |
 
-- `documento` es obligatorio y único; se guarda en mayúsculas y sin espacios sobrantes.
-- `nombre` es obligatorio; `direccion`, `telefono` y `email` son opcionales.
-- El email se normaliza a minúsculas.
-- Los campos opcionales vacíos se guardan como `null`.
-- El listado devuelve solo clientes activos; usa `incluirInactivos=true` para ver los desactivados.
-- La actualización reemplaza los campos enviados: si se omite un dato opcional, queda `null`.
-
-```bash
-curl -X POST http://localhost:8080/api/clientes \
-  -H "Authorization: Bearer $TOKEN" \
-  -H "Content-Type: application/json" \
-  -d '{
-    "documento": "20123456789",
-    "nombre": "Javier Pérez",
-    "direccion": "Av. Siempre Viva 742",
-    "telefono": "+54 11 5555-5555",
-    "email": "javier@pos.local"
-  }'
+```json
+{
+  "documento": "20123456789",
+  "nombre": "Javier Pérez",
+  "direccion": "Av. Siempre Viva 742",
+  "telefono": "+54 11 5555-5555",
+  "email": "javier@pos.local"
+}
 ```
+
+- `documento` y `nombre` son obligatorios.
+- El documento se guarda en mayúsculas; el email en minúsculas.
+- Los campos opcionales vacíos se guardan como `null`.
 
 ### Movimientos de stock (Kardex)
 
@@ -369,31 +733,27 @@ Base: `/api/movimientos-stock`
 | Método | Ruta | Descripción | Respuestas |
 |---|---|---|---|
 | `POST` | `/api/movimientos-stock` | Registrar entrada, salida o ajuste | `201`, `400`, `404` |
-| `GET` | `/api/movimientos-stock?productoId=&tipo=&q=&page=0&size=20` | Listar el Kardex paginado, del más reciente al más antiguo | `200` |
+| `GET` | `/api/movimientos-stock?productoId=&tipo=&q=&page=&size=` | Listar el Kardex | `200` |
 | `GET` | `/api/movimientos-stock/{movimientoId}` | Buscar por id | `200`, `404` |
 
-- `tipo` acepta `ENTRADA`, `SALIDA` o `AJUSTE` sin distinguir mayúsculas.
-- `ENTRADA` suma `cantidad` al stock; `SALIDA` la resta y exige stock suficiente;
-  `AJUSTE` fija el stock al valor contado en `cantidad`.
-- `q` busca de forma parcial e insensible a mayúsculas en el motivo.
-- Los movimientos son inmutables: no tienen `PUT` ni `DELETE`.
-- El registro es transaccional y bloquea la fila del producto para evitar condiciones de
-  carrera entre movimientos concurrentes.
-- `usuario_id` ya tiene clave foránea a `usuarios`; `venta_id` seguirá sin clave foránea
-  hasta que exista la tabla `ventas`.
-- El `usuario_id` del movimiento se poblará con el usuario autenticado en una fase posterior;
-  por ahora queda `null`.
-
-```bash
-curl -X POST http://localhost:8080/api/movimientos-stock \
-  -H "Content-Type: application/json" \
-  -d '{
-    "productoId": "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa",
-    "tipo": "ENTRADA",
-    "cantidad": 20,
-    "motivo": "Compra proveedor"
-  }'
+```json
+{
+  "productoId": "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa",
+  "tipo": "ENTRADA",
+  "cantidad": 20,
+  "motivo": "Compra proveedor"
+}
 ```
+
+| Tipo | Efecto |
+|---|---|
+| `ENTRADA` | Suma `cantidad` al stock |
+| `SALIDA` | Resta `cantidad`; falla si no hay stock suficiente |
+| `AJUSTE` | Fija el stock exactamente en `cantidad` (puede ser `0`) |
+
+- `tipo` no distingue mayúsculas.
+- Los movimientos son **inmutables**: no hay `PUT` ni `DELETE`.
+- La operación es transaccional y bloquea la fila del producto.
 
 ### Caja y turnos
 
@@ -401,31 +761,25 @@ Base: `/api/turnos-caja`
 
 | Método | Ruta | Descripción | Respuestas |
 |---|---|---|---|
-| `POST` | `/api/turnos-caja/abrir` | Abrir un turno para el usuario autenticado | `201`, `400`, `404` |
-| `PUT` | `/api/turnos-caja/{turnoCajaId}/cerrar` | Cerrar el turno con el efectivo contado | `200`, `400`, `403`, `404` |
+| `POST` | `/api/turnos-caja/abrir` | Abrir turno para el usuario autenticado | `201`, `400`, `404` |
+| `PUT` | `/api/turnos-caja/{turnoCajaId}/cerrar` | Cerrar con el efectivo contado | `200`, `400`, `403`, `404` |
 | `GET` | `/api/turnos-caja/abierto` | Consultar el turno abierto | `200`, `404` |
-| `GET` | `/api/turnos-caja?estado=&page=0&size=20` | Listar turnos paginados, del más reciente al más antiguo | `200` |
+| `GET` | `/api/turnos-caja?estado=&page=&size=` | Listar turnos | `200` |
 | `GET` | `/api/turnos-caja/{turnoCajaId}` | Buscar por id | `200`, `404` |
 
-- Solo puede existir **un turno abierto a la vez**; un segundo intento responde `400`.
-- El usuario de apertura se toma del token autenticado, no del cuerpo.
-- Cerrar un turno calcula `diferencia = monto_final_real - monto_final_sistema`.
-- Solo el usuario que abrió el turno o un `Administrador` pueden cerrarlo; otro usuario recibe `403`.
-- Un turno cerrado no se puede volver a cerrar (`400`).
-- `estado` acepta `Abierto` o `Cerrado` sin distinguir mayúsculas.
-- `monto_final_sistema = monto_inicial + pagos en efectivo de las ventas completadas del turno`.
-
-```bash
-curl -X POST http://localhost:8080/api/turnos-caja/abrir \
-  -H "Authorization: Bearer $TOKEN" \
-  -H "Content-Type: application/json" \
-  -d '{"montoInicial": 100.00}'
-
-curl -X PUT http://localhost:8080/api/turnos-caja/$TURNO_ID/cerrar \
-  -H "Authorization: Bearer $TOKEN" \
-  -H "Content-Type: application/json" \
-  -d '{"montoFinalReal": 90.50}'
+```json
+{"montoInicial": 100.00}
 ```
+
+```json
+{"montoFinalReal": 3600.00}
+```
+
+- Solo existe **un turno abierto** a la vez.
+- El usuario de apertura se toma del token.
+- Cierra el autor o un `Administrador`; otro usuario recibe `403`.
+- `diferencia = montoFinalReal − montoFinalSistema`.
+- Mientras está abierto, los montos finales son `null`.
 
 ### Métodos de pago
 
@@ -433,9 +787,9 @@ Base: `/api/metodos-pago`
 
 | Método | Ruta | Descripción | Respuestas |
 |---|---|---|---|
-| `GET` | `/api/metodos-pago` | Listar los métodos de pago activos | `200` |
+| `GET` | `/api/metodos-pago` | Listar métodos activos | `200` |
 
-El catálogo se crea por migración y se consulta para armar los pagos de una venta.
+Vienen precargados por Liquibase: `Efectivo`, `Tarjeta` y `Transferencia`.
 
 ### Ventas
 
@@ -443,229 +797,293 @@ Base: `/api/ventas`
 
 | Método | Ruta | Descripción | Respuestas |
 |---|---|---|---|
-| `POST` | `/api/ventas` | Registrar una venta con detalle y pagos | `201`, `400`, `404` |
-| `GET` | `/api/ventas?q=&estado=&turnoCajaId=&clienteId=&page=0&size=20` | Listar ventas paginadas, de la más reciente a la más antigua | `200` |
-| `GET` | `/api/ventas/{ventaId}` | Buscar una venta completa por id | `200`, `404` |
-| `GET` | `/api/ventas/ticket/{numeroTicket}` | Buscar una venta completa por ticket | `200`, `404` |
+| `POST` | `/api/ventas` | Registrar una venta completa | `201`, `400`, `404` |
+| `GET` | `/api/ventas?q=&estado=&turnoCajaId=&clienteId=&page=&size=` | Listar ventas | `200` |
+| `GET` | `/api/ventas/{ventaId}` | Buscar por id | `200`, `404` |
+| `GET` | `/api/ventas/ticket/{numeroTicket}` | Buscar por ticket | `200`, `404` |
 
-- El usuario y el turno se toman del token autenticado y del turno abierto; no se envían en el cuerpo.
-- Los precios, descuentos e impuestos se calculan en el servidor desde el catálogo:
-  `subtotal = cantidad * precio_unitario`, `descuento_item = subtotal_línea * descuento_porcentaje`,
-  `total = subtotal - descuentos + impuestos`.
-- Debe existir al menos un producto y un pago. Los pagos deben sumar **exactamente** el total.
-- Los productos y métodos de pago deben estar activos y no se admite un producto repetido.
-- El stock se bloquea y descuenta en la misma transacción; cada línea genera un movimiento
-  `SALIDA` del Kardex vinculado a la venta. Si algo falla, no se guarda nada.
-- El ticket se genera con la secuencia `venta_ticket_seq` en formato `TICK-000001`.
-- Las ventas son inmutables en esta etapa: no hay `PUT` ni `DELETE`.
-- `estado` acepta `Completada`, `Anulada` o `Pendiente` sin distinguir mayúsculas.
-
-```bash
-curl -X POST http://localhost:8080/api/ventas \
-  -H "Authorization: Bearer $TOKEN" \
-  -H "Content-Type: application/json" \
-  -d '{
-    "items": [
-      {"productoId": "a0000000-0000-0000-0000-000000000003", "cantidad": 2},
-      {"productoId": "a0000000-0000-0000-0000-000000000001", "cantidad": 1}
-    ],
-    "pagos": [
-      {"metodoPagoId": "44444444-4444-4444-4444-444444444441", "monto": 1000.00},
-      {"metodoPagoId": "44444444-4444-4444-4444-444444444442", "monto": 4000.00, "referencia": "APROB-001"},
-      {"metodoPagoId": "44444444-4444-4444-4444-444444444443", "monto": 2510.00, "referencia": "TRF-001"}
-    ]
-  }'
+```json
+{
+  "clienteId": "…",
+  "items": [
+    {"productoId": "…", "cantidad": 2}
+  ],
+  "pagos": [
+    {"metodoPagoId": "…", "monto": 3500.00, "referencia": "REF-1"}
+  ]
+}
 ```
 
-La respuesta `201` incluye la cabecera, el detalle con los precios históricos y los pagos aplicados.
+- El servidor calcula precios, descuentos, impuestos y total.
+- Los pagos deben sumar **exactamente** el total.
+- Se requiere un turno de caja abierto.
+- Si un producto no tiene stock, la venta completa falla (`400`).
+- La venta descuenta stock y registra movimientos `SALIDA` en el Kardex.
 
 ### Reportes
 
-Base: `/api/reportes` · requiere rol `Administrador`
+Base: `/api/reportes` · solo `Administrador`
 
 | Método | Ruta | Descripción | Respuestas |
 |---|---|---|---|
-| `GET` | `/api/reportes/resumen-ventas?desde=&hasta=` | Totales y ticket promedio de ventas completadas | `200` |
-| `GET` | `/api/reportes/ventas-por-metodo-pago?desde=&hasta=` | Monto y cantidad de pagos por método | `200` |
-| `GET` | `/api/reportes/productos-mas-vendidos?desde=&hasta=&limite=10` | Productos ordenados por unidades vendidas | `200` |
-| `GET` | `/api/reportes/stock-bajo` | Productos activos con stock en o por debajo del mínimo | `200` |
-| `GET` | `/api/reportes/cierre-turno/{turnoCajaId}` | Resumen de ventas, efectivo y arqueo de un turno | `200`, `404` |
-| `GET` | `/api/reportes/ventas-por-dia?desde=&hasta=` | Totales de ventas agrupados por día | `200` |
+| `GET` | `/api/reportes/resumen-ventas?desde=&hasta=` | Totales y ticket promedio | `200` |
+| `GET` | `/api/reportes/ventas-por-metodo-pago?desde=&hasta=` | Monto y cantidad por método | `200` |
+| `GET` | `/api/reportes/productos-mas-vendidos?desde=&hasta=&limite=10` | Ranking por unidades | `200` |
+| `GET` | `/api/reportes/stock-bajo` | Productos en o bajo el mínimo | `200` |
+| `GET` | `/api/reportes/cierre-turno/{turnoCajaId}` | Ventas, efectivo y arqueo de un turno | `200`, `404` |
+| `GET` | `/api/reportes/ventas-por-dia?desde=&hasta=` | Totales agrupados por día | `200` |
 
-- `desde` y `hasta` son fechas `YYYY-MM-DD` inclusivas; si se omiten se usa el día actual.
-- Solo se consideran ventas en estado `Completada`.
-- Un rango invertido (`desde > hasta`) o una fecha con formato inválido responden `400`.
-- `resumen-ventas` devuelve `cantidadVentas`, `subtotal`, `totalDescuentos`,
-  `totalImpuestos`, `total` y `ticketPromedio`.
-- `ventas-por-metodo-pago` ordena por monto descendente.
-- `productos-mas-vendidos` ordena por unidades; `limite` se ajusta entre 1 y 50 (10 por
-  defecto) y `totalVendido` es el importe neto de descuentos, sin impuestos.
-- `stock-bajo` calcula `faltante = stock_minimo - stock_actual` y ordena por stock ascendente.
-- `cierre-turno` incluye `cantidadVentas`, `totalVentas`, `totalEfectivo`,
-  `efectivoEsperado`, los pagos por método y el arqueo. `efectivoEsperado` es
-  `montoInicial + totalEfectivo`; mientras el turno está abierto, `montoFinalSistema`,
-  `montoFinalReal` y `diferencia` son `null`.
-- `ventas-por-dia` devuelve una fila por día con ventas dentro del rango, ordenada por fecha.
+- Si omites `desde` y `hasta`, se usa el día actual.
+- Solo cuentan ventas `Completada`.
+- `limite` se ajusta entre 1 y 50 (10 por defecto).
+- `cierre-turno` incluye `efectivoEsperado = montoInicial + totalEfectivo`.
+- `ventas-por-dia` devuelve una fila por día con ventas.
 
-```bash
-curl "http://localhost:8080/api/reportes/resumen-ventas?desde=2026-12-01&hasta=2026-12-31" \
-  -H "Authorization: Bearer $TOKEN"
-
-curl "http://localhost:8080/api/reportes/productos-mas-vendidos?desde=2026-12-01&hasta=2026-12-31&limite=5" \
-  -H "Authorization: Bearer $TOKEN"
-
-curl "http://localhost:8080/api/reportes/cierre-turno/$TURNO_ID" \
-  -H "Authorization: Bearer $TOKEN"
-```
+Respuesta de `resumen-ventas`:
 
 ```json
 {
   "cantidadVentas": 1,
-  "subtotal": 7800.00,
-  "totalDescuentos": 290.00,
+  "subtotal": 7000.00,
+  "totalDescuentos": 0.00,
   "totalImpuestos": 0.00,
-  "total": 7510.00,
-  "ticketPromedio": 7510.00
+  "total": 7000.00,
+  "ticketPromedio": 7000.00
 }
 ```
 
-### Listado paginado
-
-```bash
-curl "http://localhost:8080/api/productos?q=agua&page=0&size=10"
-```
-
-```json
-{
-  "contenido": [
-    {
-      "productoId": "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa",
-      "sku": "BEB-001",
-      "nombre": "Agua Mineral 600 ml",
-      "precioVenta": 2500.00,
-      "stockActual": 50,
-      "mostrarEnPos": true,
-      "estaActivo": true
-    }
-  ],
-  "pagina": 0,
-  "tamano": 10,
-  "totalElementos": 1,
-  "totalPaginas": 1
-}
-```
-
-### Ejemplo de creación
-
-```bash
-curl -X POST http://localhost:8080/api/productos \
-  -H "Content-Type: application/json" \
-  -d '{
-    "sku": "BEB-011",
-    "codigoBarras": "7501000000011",
-    "nombre": "Agua Saborizada 600 ml",
-    "descripcion": "Bebida saborizada",
-    "categoriaId": "11111111-1111-1111-1111-111111111111",
-    "marcaId": "22222222-2222-2222-2222-222222222222",
-    "proveedorId": "33333333-3333-3333-3333-333333333333",
-    "presentacion": "Botella 600 ml",
-    "precioCompra": 1500.00,
-    "precioVenta": 2500.00,
-    "tasaImpuesto": 0.00,
-    "stockActual": 50,
-    "stockMinimo": 10,
-    "descuentoPorcentaje": 0.00
-  }'
-```
-
-### Formato de errores
-
-```json
-{
-  "status": 400,
-  "errors": ["sku: SKU es obligatorio."]
-}
-```
+### Códigos de error
 
 | Código | Causa |
 |---|---|
-| `400` | Validación del DTO, cuerpo JSON mal formado, parámetro con formato inválido, rango de fechas inválido, tipo de movimiento o estado de venta inválido, stock insuficiente, venta sin turno abierto, pagos que no suman el total, producto o método de pago inactivo, u otra regla de negocio (`IllegalArgumentException`) |
+| `400` | Validación, JSON mal formado, parámetro inválido, rango de fechas invertido, stock insuficiente, pagos que no suman, regla de negocio |
 | `401` | Credenciales inválidas, token ausente, expirado o inválido |
-| `403` | Usuario autenticado sin el rol requerido o que intenta operar sobre un recurso ajeno |
-| `404` | Producto, categoría, marca, proveedor, cliente, movimiento, turno, método de pago, venta, rol o usuario inexistente, o ruta desconocida |
-| `405` | Método HTTP no soportado por el recurso |
-| `409` | SKU, código de barras, nombre, documento fiscal, documento de cliente, email o nombre de rol duplicado, o conflicto de integridad en base de datos |
+| `403` | Sin rol suficiente o intento de operar sobre un recurso ajeno |
+| `404` | Recurso inexistente o ruta desconocida |
+| `405` | Método HTTP no soportado |
+| `409` | Duplicado (SKU, código de barras, nombre, documento, email) o conflicto de integridad |
 | `415` | `Content-Type` no soportado |
 | `500` | Error no controlado |
 
-La documentación interactiva está disponible con Scalar en `/scalar` y el documento OpenAPI
-JSON en `/v3/api-docs`. El health check público está en `GET /actuator/health`.
+---
 
-## Trazabilidad
+## 9. Datos de prueba
 
-`TraceIdFilter` toma la cabecera `X-Trace-Id` (o genera un UUID), la agrega al MDC para los logs
-y la devuelve en la respuesta. El patrón de log configurado en `application.yaml` imprime el
-`traceId` de cada petición.
+Los scripts de `scripts/` son idempotentes y se ejecutan contra el contenedor.
 
-## Pruebas
+### Catálogos + 10 productos
+
+```bash
+docker exec -i pos-postgres psql -U postgres -d pos_db -v ON_ERROR_STOP=1 \
+  -f - < scripts/seed-datos-prueba.sql
+```
+
+### Por etapas
+
+```bash
+# Categoría, marca y proveedor
+docker exec -i pos-postgres psql -U postgres -d pos_db -v ON_ERROR_STOP=1 \
+  -f - < scripts/seed-catalogos.sql
+
+# 10 productos que usan esos catálogos
+docker exec -i pos-postgres psql -U postgres -d pos_db -v ON_ERROR_STOP=1 \
+  -f - < scripts/seed-productos.sql
+```
+
+### UUIDs de ejemplo
+
+| Entidad | UUID | Nombre |
+|---|---|---|
+| Categoría | `11111111-1111-1111-1111-111111111111` | Bebidas |
+| Marca | `22222222-2222-2222-2222-222222222222` | Marca Demo |
+| Proveedor | `33333333-3333-3333-3333-333333333333` | Proveedor Demo |
+| Efectivo | `44444444-4444-4444-4444-444444444441` | Efectivo |
+| Tarjeta | `44444444-4444-4444-4444-444444444442` | Tarjeta |
+| Transferencia | `44444444-4444-4444-4444-444444444443` | Transferencia |
+
+Productos `BEB-001` a `BEB-010`. `BEB-003` tiene `descuento_porcentaje = 5.00` para probar
+descuentos.
+
+### Verificar
+
+```bash
+docker exec pos-postgres psql -U postgres -d pos_db -c \
+  "SELECT COUNT(*) AS productos FROM productos;"
+```
+
+---
+
+## 10. Pruebas
 
 ```bash
 ./mvnw test
 ```
 
-- `ProductoTest`: pruebas unitarias de las reglas de stock (`necesitaReposicion`,
-  `agregarStock`, `descontarStock`, `ajustarStock`) sin Spring ni base de datos.
-- `CatalogosUseCaseTest`: pruebas unitarias de los casos de uso de categorías, marcas y
-  proveedores (normalización, duplicados y conservación de estado) con Mockito.
-- `ClienteUseCaseTest`: creación y actualización de clientes, normalización de documento y
-  email, duplicados, cliente inexistente y búsqueda por documento con Mockito.
-- `MovimientoStockUseCaseTest`: entradas, salidas, ajustes, stock insuficiente, producto
-  inexistente y validación de tipos con Mockito.
-- `TurnoCajaTest`: reglas de apertura y cierre, cálculo de diferencia, montos inválidos y
-  doble cierre sin Spring ni base de datos.
-- `TurnoCajaUseCaseTest`: apertura, turno ya abierto, cierre por el mismo usuario o por un
-  administrador, cierre ajeno (`403`), suma de efectivo de ventas, turno inexistente y filtros
-  con Mockito.
-- `VentaTest`: reglas de pagos que deben sumar el total y lectura del estado de venta sin
-  Spring ni base de datos.
-- `VentaUseCaseTest`: cálculo de descuentos e impuestos, pagos mixtos, stock insuficiente,
-  venta sin turno abierto, producto o método inactivo, entidades inexistentes y producto
-  repetido con Mockito.
-- `ResumenVentasTest`: cálculo del ticket promedio y caso sin ventas sin Spring ni base de datos.
-- `ReporteUseCaseTest`: rango de fechas inclusivo, fechas por defecto, rango invertido, límite
-  de productos, ventas por día, cierre de turno inexistente y delegación de los reportes con
-  Mockito.
-- `SeguridadUseCaseTest`: creación y actualización de usuarios, hashing, email duplicado,
-  rol inexistente o inactivo y duplicados de roles con Mockito.
-- `ApiApplicationTests`: verificación de arranque del contexto, aplicación de Liquibase y
-  bootstrap de roles y administrador.
+- Requiere PostgreSQL levantado (`docker compose up -d`), porque `ApiApplicationTests`
+  carga el contexto real y aplica Liquibase.
+- Resultado esperado: **97 pruebas, 0 fallos**.
 
-## Estado del MVP
+### Qué cubre cada prueba
 
-Módulos implementados:
+| Clase | Qué valida |
+|---|---|
+| `ProductoTest` | Reglas de stock: reposición, agregar, descontar y ajustar |
+| `CatalogosUseCaseTest` | Normalización, duplicados y estado en categorías/marcas/proveedores |
+| `ClienteUseCaseTest` | Documento/email normalizados, duplicados, 404 y búsqueda |
+| `MovimientoStockUseCaseTest` | Entradas, salidas, ajustes, stock insuficiente y tipos |
+| `TurnoCajaTest` | Apertura, cierre, diferencia y montos inválidos |
+| `TurnoCajaUseCaseTest` | Un solo turno abierto, permisos de cierre y efectivo |
+| `VentaTest` | Pagos que suman el total y estados de venta |
+| `VentaUseCaseTest` | Impuestos, descuentos, pagos mixtos, stock y turno |
+| `ResumenVentasTest` | Ticket promedio y caso sin ventas |
+| `ReporteUseCaseTest` | Rangos, límites, ventas por día y cierre de turno |
+| `SeguridadUseCaseTest` | Usuarios, roles, BCrypt y duplicados |
+| `ApiApplicationTests` | Arranque, Liquibase y bootstrap de seguridad |
 
-- Catálogo: categorías, marcas, proveedores y productos con búsqueda y borrado lógico.
-- Inventario: Kardex de entradas, salidas y ajustes con actualización transaccional de stock.
-- Clientes: CRUD con documento único y búsqueda por documento, nombre, email o teléfono.
-- Seguridad: usuarios, roles, login JWT y autorización por rol.
-- Caja: apertura y cierre de turnos, con un solo turno abierto y arqueo de efectivo.
-- Ventas: ticket con detalle, pagos mixtos, cálculo de impuestos/descuentos y descuento de stock.
-- Reportes: resumen de ventas, ventas por método de pago, productos más vendidos, stock bajo,
-  cierre por turno y ventas por día.
+### Prueba manual rápida
 
-Alcance y limitaciones conocidas:
+```bash
+curl http://localhost:8080/actuator/health
+curl http://localhost:8080/scalar
+curl http://localhost:8080/v3/api-docs
+```
 
-- Los métodos de pago (`Efectivo`, `Tarjeta`, `Transferencia`) vienen precargados por Liquibase;
-  todavía no tienen CRUD por API.
-- Las ventas solo se crean y consultan: no hay anulación, devolución ni notas de crédito.
-- Los reportes son de solo lectura y no incluyen exportación a CSV/PDF.
-- JWT es stateless: un token ya emitido conserva sus roles hasta que expira.
-- El sistema asume una sola caja física (un único turno abierto a la vez).
-- El campo `pin` de usuarios está reservado en la base pero no se expone en la API.
+---
 
-## Convenciones
+## 11. Solución de problemas
 
-- Claves primarias UUID.
-- Borrado lógico con `estaActivo=false`; no se eliminan filas.
-- Auditoría automática con `fecha_alta` y `ultima_actualizacion` (`@PrePersist` / `@PreUpdate`).
-- El esquema se versiona únicamente con Liquibase; no se modifican tablas a mano en producción.
+| Síntoma | Causa probable | Solución |
+|---|---|---|
+| `Connection refused` a PostgreSQL | El contenedor no está corriendo | `docker compose up -d` |
+| `password authentication failed` | Credenciales distintas | Revisa `DB_USERNAME` / `DB_PASSWORD` |
+| `Schema-validation: missing table` | Migraciones no aplicadas o base incorrecta | Revisa el arranque; Liquibase debe aplicar `001`–`007` |
+| `Liquibase checksum validation failed` | Se editó un changeset ya aplicado | Crea un changeset nuevo; no edites los aplicados |
+| `/scalar` responde `404` | Proceso viejo sin la dependencia de Scalar | Detén y vuelve a arrancar la app (`./mvnw clean spring-boot:run`) |
+| `/scalar` carga sin estilos | Falta `/scalar/scalar.js` o bloqueo de red | Verifica que `/scalar/scalar.js` responda `200` |
+| `401` en todos los endpoints | Falta el token o expiró | Vuelve a hacer login y envía `Authorization: Bearer` |
+| `403` en reportes | El usuario no es `Administrador` | Usa un admin o cambia el rol |
+| `Port 8080 was already in use` | Otro proceso usa el puerto | Detén el proceso o usa `SERVER_PORT=8081` |
+| Venta responde `400` por pagos | Los pagos no suman el total | Ajusta los montos; el total lo calcula el servidor |
+| Venta responde `400` por turno | No hay turno abierto | `POST /api/turnos-caja/abrir` |
+| No aparecen productos inactivos | El listado filtra activos por defecto | Agrega `incluirInactivos=true` |
+
+### Reiniciar la base de datos desde cero
+
+> **Cuidado:** borra todos los datos. Úsalo solo en desarrollo.
+
+```bash
+docker compose down -v
+docker compose up -d
+./mvnw spring-boot:run
+```
+
+Liquibase volverá a crear el esquema y los datos iniciales.
+
+### Ver los logs
+
+```bash
+# Si corres la app en primer plano, los logs salen en la consola.
+# Si la levantaste desde el IDE, revisa la pestaña Run.
+# Con perfil dev verás el SQL:
+./mvnw spring-boot:run -Dspring-boot.run.profiles=dev
+```
+
+---
+
+## 12. Convenciones y contribución
+
+### Código
+
+- Un **caso de uso por acción** (`CrearXUseCase`, `ActualizarXUseCase`, etc.).
+- El dominio no importa Spring ni JPA.
+- Los controllers no contienen reglas de negocio: delegan en casos de uso.
+- Los DTOs son `record` y se validan con Jakarta Validation.
+- Los mappers convierten entre DTO, dominio y entidad.
+- Las excepciones de negocio extienden `RecursoNoEncontradoException`,
+  `RecursoDuplicadoException` o `IllegalArgumentException` según corresponda.
+
+### Base de datos
+
+- El esquema se versiona **solo con Liquibase**.
+- Nunca edites un changeset ya aplicado; agrega uno nuevo.
+- Nombra los changesets `00X-descripcion-corta.yaml` y agrégalo a
+  `db.changelog-master.yaml`.
+- Usa UUID como PK, `NUMERIC(10,2)` para dinero y `timestamp` para fechas.
+- Mantén índices en las columnas usadas por búsquedas y FKs.
+
+### Git
+
+El repositorio usa ramas por fase:
+
+```
+main        ← versión estable
+Develop     ← integración
+feature/*   ← una rama por funcionalidad
+```
+
+Flujo sugerido:
+
+```bash
+git checkout Develop
+git checkout -b feature/mi-funcionalidad
+# trabajar, probar y commitear
+git checkout Develop
+git merge --no-ff feature/mi-funcionalidad
+```
+
+Los releases se marcan con tags, por ejemplo `v1.0.0-mvp`.
+
+---
+
+## 13. Glosario
+
+| Término | Significado |
+|---|---|
+| **POS** | Point of Sale / punto de venta |
+| **SKU** | Código interno único de un producto |
+| **Kardex** | Historial de entradas, salidas y ajustes de stock |
+| **Turno de caja** | Período entre apertura y cierre de la caja |
+| **Arqueo** | Conteo físico de efectivo contra lo esperado por el sistema |
+| **Ticket** | Comprobante de una venta (`TICK-000001`) |
+| **Consumidor Final** | Venta sin cliente identificado (`clienteId = null`) |
+| **JWT** | Token firmado que identifica al usuario |
+| **BCrypt** | Algoritmo de hash de contraseñas |
+| **Liquibase** | Herramienta que versiona el esquema de la base |
+| **Changeset** | Unidad de cambio de Liquibase |
+| **DTO** | Objeto de transferencia entre la API y el cliente |
+| **Puerto** | Interfaz del dominio que la infraestructura implementa |
+| **Adaptador** | Implementación concreta de un puerto |
+| **Paginación** | División de resultados en páginas (`page`, `size`) |
+| **Descuento** | Porcentaje fijo configurado en el producto |
+| **Tasa de impuesto** | Porcentaje que se suma al precio de venta |
+
+---
+
+## 14. Estado y limitaciones
+
+### Estado
+
+- 13 tablas de negocio y 7 migraciones aplicadas desde cero.
+- 97 pruebas unitarias y de contexto.
+- Empaquetado y ejecución con `java -jar` verificados.
+- Documentación interactiva con Scalar.
+- Release `v1.0.0-mvp` sobre `main`.
+
+### Limitaciones conocidas
+
+- Las ventas no se anulan ni se devuelven.
+- No hay CRUD de métodos de pago.
+- No hay exportación de reportes.
+- Una sola caja física (un turno abierto a la vez).
+- JWT stateless: los cambios de rol aplican al renovar el token.
+- `pin` reservado sin uso en la API.
+- Sin pruebas de integración HTTP automatizadas (sí hay verificación manual documentada).
+
+### Próximos pasos sugeridos
+
+1. Anulación y devolución de ventas.
+2. CRUD de métodos de pago.
+3. Exportación CSV de reportes.
+4. Pruebas de integración con Testcontainers.
+5. Multi-sucursal y multi-caja.
+6. Refresh tokens o revocación de JWT.
