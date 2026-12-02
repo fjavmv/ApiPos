@@ -44,6 +44,7 @@ public interface IVentaJpaRepository extends JpaRepository<VentaEntity, UUID> {
 
     Optional<VentaEntity> findByNumeroTicket(String numeroTicket);
 
+    /** Busca una venta con lock pesimista para anularla sin carreras. */
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("SELECT v FROM VentaEntity v WHERE v.ventaId = :ventaId")
     Optional<VentaEntity> findByIdParaActualizar(@Param("ventaId") UUID ventaId);

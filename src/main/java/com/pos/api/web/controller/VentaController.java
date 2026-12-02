@@ -25,6 +25,7 @@ import java.util.UUID;
  * API REST de ventas bajo {@code /api/ventas}.
  * El usuario y el turno de caja se resuelven en el servidor a partir del token autenticado
  * y del turno abierto, nunca desde el cuerpo de la petición.
+ * La anulación está reservada al rol {@code Administrador}.
  */
 @RestController
 @RequestMapping("/api/ventas")

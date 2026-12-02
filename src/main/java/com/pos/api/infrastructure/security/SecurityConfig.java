@@ -39,7 +39,7 @@ import java.util.List;
 
 /**
  * Configuración de seguridad: JWT stateless, autorización por rol y CORS para el POS.
- * El rol Administrador gestiona usuarios, roles y reportes; el resto de la API exige autenticación.
+ * El rol Administrador gestiona usuarios, roles, reportes y anulaciones; el resto de la API exige autenticación.
  */
 @Configuration
 @SecurityScheme(

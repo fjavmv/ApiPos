@@ -4,7 +4,7 @@ API REST para gestionar un punto de venta (POS): catálogo, inventario, clientes
 ventas con pagos mixtos y reportes. Está pensada para que el backend sea fácil de entender,
 probar y extender.
 
-> **Estado:** MVP `v1.0.0-mvp`. Esquema completo de 13 tablas de negocio y 8 migraciones de Liquibase.
+> **Estado:** MVP `v1.0.2-mvp`. Esquema completo de 13 tablas de negocio y 8 migraciones de Liquibase.
 > Documentación interactiva con **Scalar** en `/scalar` y documento OpenAPI en `/v3/api-docs`.
 
 | Componente | Tecnología |
@@ -508,7 +508,21 @@ curl "http://localhost:8080/api/reportes/cierre-turno/<TURNO_CAJA_ID>" \
   -H "Authorization: Bearer $ADMIN"
 ```
 
-### Paso 9 — Cerrar el turno
+### Paso 9 — Anular una venta (opcional, solo Administrador)
+
+Solo se puede anular mientras el turno siga abierto. La operación repone el stock y deja
+auditoría; no reintegra pagos automáticamente.
+
+```bash
+curl -X POST http://localhost:8080/api/ventas/<VENTA_ID>/anular \
+  -H "Authorization: Bearer $ADMIN" \
+  -H "Content-Type: application/json" \
+  -d '{"motivo": "Cliente devolvió el producto"}'
+```
+
+Después de anular, la venta queda fuera de los reportes y del efectivo esperado del turno.
+
+### Paso 10 — Cerrar el turno
 
 El sistema calcula `montoFinalSistema = montoInicial + efectivo cobrado`. Si abriste con
 `100.00` y cobraste `3500.00` en efectivo, el esperado es `3600.00`.
@@ -1054,7 +1068,7 @@ git checkout Develop
 git merge --no-ff feature/mi-funcionalidad
 ```
 
-Los releases se marcan con tags, por ejemplo `v1.0.0-mvp`.
+Los releases se marcan con tags, por ejemplo `v1.0.2-mvp`.
 
 ---
 
@@ -1079,6 +1093,7 @@ Los releases se marcan con tags, por ejemplo `v1.0.0-mvp`.
 | **Paginación** | División de resultados en páginas (`page`, `size`) |
 | **Descuento** | Porcentaje fijo configurado en el producto |
 | **Tasa de impuesto** | Porcentaje que se suma al precio de venta |
+| **Anulación** | Cambio de estado a `Anulada` con reposición de stock y auditoría |
 
 ---
 
@@ -1090,7 +1105,8 @@ Los releases se marcan con tags, por ejemplo `v1.0.0-mvp`.
 - 106 pruebas unitarias y de contexto.
 - Empaquetado y ejecución con `java -jar` verificados.
 - Documentación interactiva con Scalar.
-- Release `v1.0.0-mvp` sobre `main`.
+- Release `v1.0.2-mvp` sobre `main`.
+- Tags: `v1.0.0-mvp` (MVP), `v1.0.1-mvp` (documentación) y `v1.0.2-mvp` (anulación de ventas).
 
 ### Limitaciones conocidas
 

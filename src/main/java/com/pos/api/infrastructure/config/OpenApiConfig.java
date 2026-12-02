@@ -18,11 +18,12 @@ public class OpenApiConfig {
         return new OpenAPI()
                 .info(new Info()
                         .title("API POS")
-                        .version("1.0.0")
+                        .version("1.0.2")
                         .description("""
                                 API REST del punto de venta: catálogo, inventario, clientes,
-                                caja y turnos, ventas con pagos mixtos y reportes.
-                                Autenticación JWT stateless con roles Administrador y Cajero.
+                                caja y turnos, ventas con pagos mixtos, anulación auditada
+                                y reportes. Autenticación JWT stateless con roles
+                                Administrador y Cajero.
                                 """))
                 .addSecurityItem(new SecurityRequirement().addList("bearerAuth"));
     }

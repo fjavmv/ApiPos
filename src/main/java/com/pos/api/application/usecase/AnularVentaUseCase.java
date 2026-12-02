@@ -30,6 +30,7 @@ import java.util.UUID;
  * Caso de uso: anular una venta completada.
  * Solo un administrador puede hacerlo y únicamente si el turno de la venta sigue abierto.
  * Repone el stock y registra el ingreso en el Kardex dentro de la misma transacción.
+ * No reintegra pagos: conserva el registro original para auditoría.
  */
 @Service
 public class AnularVentaUseCase {
