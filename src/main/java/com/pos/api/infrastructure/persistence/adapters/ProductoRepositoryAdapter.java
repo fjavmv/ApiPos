@@ -85,6 +85,17 @@ public class ProductoRepositoryAdapter implements IProductoDomainRepositoryPort 
                 .map(productoMapper::toDomain);
     }
 
+    /**
+     * Recupera el producto con bloqueo pesimista para actualizar su stock dentro de una
+     * transacción. El bloqueo se mantiene hasta que el caso de uso confirma o revierte.
+     */
+    @Override
+    @Transactional
+    public Optional<Producto> findByProductoIdParaActualizar(UUID productoId) {
+        return iProductoJpaRepository.findByProductoIdParaActualizar(productoId)
+                .map(productoMapper::toDomain);
+    }
+
     @Override
     @Transactional(readOnly = true)
     public Optional<Producto> findBySku(String sku) {

@@ -29,6 +29,12 @@ public interface IProductoDomainRepositoryPort {
     /** Busca un producto por su identificador. */
     Optional<Producto> findByProductoId(UUID productoId);
 
+    /**
+     * Busca un producto por su identificador y bloquea la fila hasta el fin de la transacción.
+     * Se usa para actualizar el stock sin condiciones de carrera.
+     */
+    Optional<Producto> findByProductoIdParaActualizar(UUID productoId);
+
     /** Busca un producto por su SKU. */
     Optional<Producto> findBySku(String sku);
 

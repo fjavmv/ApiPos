@@ -42,6 +42,18 @@ public class Producto extends BaseDomain {
     }
 
     /**
+     * Suma unidades al stock disponible.
+     *
+     * @throws IllegalArgumentException si la cantidad no es positiva
+     */
+    public void agregarStock(int cantidad) {
+        if (cantidad <= 0) {
+            throw new IllegalArgumentException("La cantidad debe ser mayor a cero");
+        }
+        stockActual = (stockActual == null ? 0 : stockActual) + cantidad;
+    }
+
+    /**
      * Descuenta unidades del stock disponible.
      *
      * @throws IllegalArgumentException si la cantidad no es positiva o supera el stock actual
@@ -54,6 +66,18 @@ public class Producto extends BaseDomain {
             throw new IllegalArgumentException("Stock insuficiente");
         }
         stockActual -= cantidad;
+    }
+
+    /**
+     * Fija el stock disponible al valor contado durante un ajuste de inventario.
+     *
+     * @throws IllegalArgumentException si la cantidad es negativa o nula
+     */
+    public void ajustarStock(int cantidad) {
+        if (cantidad < 0) {
+            throw new IllegalArgumentException("El stock no puede ser negativo");
+        }
+        stockActual = cantidad;
     }
 
     public UUID getProductoId() {

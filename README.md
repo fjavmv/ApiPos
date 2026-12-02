@@ -1,9 +1,9 @@
 # API POS
 
 API REST para la gestión de un punto de venta (POS). Implementa el CRUD de productos y de los
-catálogos de categorías, marcas y proveedores, listado paginado con búsqueda parcial y
-búsquedas exactas por SKU, código de barras y nombre, con PostgreSQL como base de datos y
-Liquibase como dueño del esquema.
+catálogos de categorías, marcas y proveedores, el Kardex de inventario (entradas, salidas y
+ajustes de stock), listado paginado con búsqueda parcial y búsquedas exactas por SKU, código
+de barras y nombre, con PostgreSQL como base de datos y Liquibase como dueño del esquema.
 
 ## Stack
 
@@ -30,7 +30,8 @@ com.pos.api
 
 - El dominio no depende de Spring ni de JPA.
 - Los casos de uso dependen de puertos de dominio: `IProductoDomainRepositoryPort`,
-  `ICategoriaRepositoryPort`, `IMarcaRepositoryPort` e `IProveedorRepositoryPort`.
+  `ICategoriaRepositoryPort`, `IMarcaRepositoryPort`, `IProveedorRepositoryPort` e
+  `IMovimientoStockRepositoryPort`.
 - Los adaptadores de `infrastructure` implementan esos puertos con Spring Data JPA.
 
 ## Requisitos
@@ -214,6 +215,37 @@ Base: `/api/proveedores`
 Todos los listados de catálogos devuelven solo registros activos por defecto; usa
 `incluirInactivos=true` para incluir los desactivados.
 
+### Movimientos de stock (Kardex)
+
+Base: `/api/movimientos-stock`
+
+| Método | Ruta | Descripción | Respuestas |
+|---|---|---|---|
+| `POST` | `/api/movimientos-stock` | Registrar entrada, salida o ajuste | `201`, `400`, `404` |
+| `GET` | `/api/movimientos-stock?productoId=&tipo=&q=&page=0&size=20` | Listar el Kardex paginado, del más reciente al más antiguo | `200` |
+| `GET` | `/api/movimientos-stock/{movimientoId}` | Buscar por id | `200`, `404` |
+
+- `tipo` acepta `ENTRADA`, `SALIDA` o `AJUSTE` sin distinguir mayúsculas.
+- `ENTRADA` suma `cantidad` al stock; `SALIDA` la resta y exige stock suficiente;
+  `AJUSTE` fija el stock al valor contado en `cantidad`.
+- `q` busca de forma parcial e insensible a mayúsculas en el motivo.
+- Los movimientos son inmutables: no tienen `PUT` ni `DELETE`.
+- El registro es transaccional y bloquea la fila del producto para evitar condiciones de
+  carrera entre movimientos concurrentes.
+- `usuario_id` y `venta_id` se almacenan como columnas nullable; sus claves foráneas se
+  agregarán cuando existan las tablas `usuarios` y `ventas`.
+
+```bash
+curl -X POST http://localhost:8080/api/movimientos-stock \
+  -H "Content-Type: application/json" \
+  -d '{
+    "productoId": "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa",
+    "tipo": "ENTRADA",
+    "cantidad": 20,
+    "motivo": "Compra proveedor"
+  }'
+```
+
 ### Listado paginado
 
 ```bash
@@ -274,8 +306,8 @@ curl -X POST http://localhost:8080/api/productos \
 
 | Código | Causa |
 |---|---|
-| `400` | Validación del DTO o regla de negocio (`IllegalArgumentException`) |
-| `404` | Producto, categoría, marca o proveedor inexistente |
+| `400` | Validación del DTO, tipo de movimiento inválido, stock insuficiente u otra regla de negocio (`IllegalArgumentException`) |
+| `404` | Producto, categoría, marca, proveedor o movimiento inexistente |
 | `409` | SKU, código de barras, nombre de catálogo o documento fiscal duplicado, o conflicto de integridad en base de datos |
 | `500` | Error no controlado |
 
@@ -295,9 +327,11 @@ y la devuelve en la respuesta. El patrón de log configurado en `application.yam
 ```
 
 - `ProductoTest`: pruebas unitarias de las reglas de stock (`necesitaReposicion`,
-  `descontarStock`) sin Spring ni base de datos.
+  `agregarStock`, `descontarStock`, `ajustarStock`) sin Spring ni base de datos.
 - `CatalogosUseCaseTest`: pruebas unitarias de los casos de uso de categorías, marcas y
   proveedores (normalización, duplicados y conservación de estado) con Mockito.
+- `MovimientoStockUseCaseTest`: entradas, salidas, ajustes, stock insuficiente, producto
+  inexistente y validación de tipos con Mockito.
 - `ApiApplicationTests`: verificación de arranque del contexto.
 
 ## Convenciones
