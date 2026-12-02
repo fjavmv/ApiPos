@@ -474,6 +474,8 @@ Base: `/api/reportes` · requiere rol `Administrador`
 | `GET` | `/api/reportes/ventas-por-metodo-pago?desde=&hasta=` | Monto y cantidad de pagos por método | `200` |
 | `GET` | `/api/reportes/productos-mas-vendidos?desde=&hasta=&limite=10` | Productos ordenados por unidades vendidas | `200` |
 | `GET` | `/api/reportes/stock-bajo` | Productos activos con stock en o por debajo del mínimo | `200` |
+| `GET` | `/api/reportes/cierre-turno/{turnoCajaId}` | Resumen de ventas, efectivo y arqueo de un turno | `200`, `404` |
+| `GET` | `/api/reportes/ventas-por-dia?desde=&hasta=` | Totales de ventas agrupados por día | `200` |
 
 - `desde` y `hasta` son fechas `YYYY-MM-DD` inclusivas; si se omiten se usa el día actual.
 - Solo se consideran ventas en estado `Completada`.
@@ -484,12 +486,20 @@ Base: `/api/reportes` · requiere rol `Administrador`
 - `productos-mas-vendidos` ordena por unidades; `limite` se ajusta entre 1 y 50 (10 por
   defecto) y `totalVendido` es el importe neto de descuentos, sin impuestos.
 - `stock-bajo` calcula `faltante = stock_minimo - stock_actual` y ordena por stock ascendente.
+- `cierre-turno` incluye `cantidadVentas`, `totalVentas`, `totalEfectivo`,
+  `efectivoEsperado`, los pagos por método y el arqueo. `efectivoEsperado` es
+  `montoInicial + totalEfectivo`; mientras el turno está abierto, `montoFinalSistema`,
+  `montoFinalReal` y `diferencia` son `null`.
+- `ventas-por-dia` devuelve una fila por día con ventas dentro del rango, ordenada por fecha.
 
 ```bash
 curl "http://localhost:8080/api/reportes/resumen-ventas?desde=2026-12-01&hasta=2026-12-31" \
   -H "Authorization: Bearer $TOKEN"
 
 curl "http://localhost:8080/api/reportes/productos-mas-vendidos?desde=2026-12-01&hasta=2026-12-31&limite=5" \
+  -H "Authorization: Bearer $TOKEN"
+
+curl "http://localhost:8080/api/reportes/cierre-turno/$TURNO_ID" \
   -H "Authorization: Bearer $TOKEN"
 ```
 
@@ -606,7 +616,8 @@ y la devuelve en la respuesta. El patrón de log configurado en `application.yam
   repetido con Mockito.
 - `ResumenVentasTest`: cálculo del ticket promedio y caso sin ventas sin Spring ni base de datos.
 - `ReporteUseCaseTest`: rango de fechas inclusivo, fechas por defecto, rango invertido, límite
-  de productos y delegación de los reportes con Mockito.
+  de productos, ventas por día, cierre de turno inexistente y delegación de los reportes con
+  Mockito.
 - `SeguridadUseCaseTest`: creación y actualización de usuarios, hashing, email duplicado,
   rol inexistente o inactivo y duplicados de roles con Mockito.
 - `ApiApplicationTests`: verificación de arranque del contexto, aplicación de Liquibase y

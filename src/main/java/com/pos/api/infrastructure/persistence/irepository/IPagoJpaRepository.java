@@ -41,4 +41,18 @@ public interface IPagoJpaRepository extends JpaRepository<PagoEntity, UUID> {
     List<ResumenVentasPorMetodoPagoProjection> resumenPorMetodoPago(
             @Param("desde") LocalDateTime desde,
             @Param("hasta") LocalDateTime hasta);
+
+    @Query("""
+            SELECT p.metodoPago.metodoPagoId AS metodoPagoId,
+                   p.metodoPago.nombre AS metodoPago,
+                   COUNT(p) AS cantidadPagos,
+                   COALESCE(SUM(p.monto), 0) AS total
+            FROM PagoEntity p
+            WHERE p.venta.estado = 'Completada'
+              AND p.venta.turnoCaja.turnoCajaId = :turnoCajaId
+            GROUP BY p.metodoPago.metodoPagoId, p.metodoPago.nombre
+            ORDER BY SUM(p.monto) DESC, p.metodoPago.nombre ASC
+            """)
+    List<ResumenVentasPorMetodoPagoProjection> resumenPorMetodoPagoDeTurno(
+            @Param("turnoCajaId") UUID turnoCajaId);
 }

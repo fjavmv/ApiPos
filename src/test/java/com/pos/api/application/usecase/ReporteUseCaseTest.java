@@ -1,9 +1,12 @@
 package com.pos.api.application.usecase;
 
+import com.pos.api.domain.exception.TurnoCajaNoEncontradoException;
+import com.pos.api.domain.model.CierreTurno;
 import com.pos.api.domain.model.ProductoMasVendido;
 import com.pos.api.domain.model.ProductoStockBajo;
 import com.pos.api.domain.model.ResumenVentas;
 import com.pos.api.domain.model.ResumenVentasPorMetodoPago;
+import com.pos.api.domain.model.VentaPorDia;
 import com.pos.api.domain.port.IReporteRepositoryPort;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -17,6 +20,7 @@ import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -137,5 +141,47 @@ class ReporteUseCaseTest {
                 LocalDate.of(2026, 12, 1), LocalDate.of(2026, 12, 1), null);
 
         assertEquals(esperado, resultado);
+    }
+
+    @Test
+    @DisplayName("El cierre de turno devuelve el resumen de la persistencia")
+    void deberiaConsultarCierreTurno() {
+        UUID turnoId = UUID.randomUUID();
+        CierreTurno esperado = new CierreTurno(
+                turnoId, UUID.randomUUID(), "Cajero", LocalDateTime.now(), null, "Abierto",
+                new BigDecimal("100.00"), 3, new BigDecimal("7000.00"),
+                new BigDecimal("3500.00"), new BigDecimal("3600.00"),
+                null, null, null, List.of());
+        when(repository.cierreTurno(turnoId)).thenReturn(Optional.of(esperado));
+
+        CierreTurno resultado = useCase.cierreTurno(turnoId);
+
+        assertEquals(esperado, resultado);
+        verify(repository).cierreTurno(turnoId);
+    }
+
+    @Test
+    @DisplayName("Un cierre de turno inexistente lanza 404")
+    void deberiaRechazarCierreDeTurnoInexistente() {
+        UUID turnoId = UUID.randomUUID();
+        when(repository.cierreTurno(turnoId)).thenReturn(Optional.empty());
+
+        assertThrows(TurnoCajaNoEncontradoException.class, () -> useCase.cierreTurno(turnoId));
+    }
+
+    @Test
+    @DisplayName("Ventas por día consulta el rango inclusivo como ventana semiabierta")
+    void deberiaConsultarVentasPorDia() {
+        List<VentaPorDia> esperado = List.of(new VentaPorDia(
+                LocalDate.of(2026, 12, 1), 2, new BigDecimal("7000.00")));
+        when(repository.ventasPorDia(any(), any())).thenReturn(esperado);
+
+        List<VentaPorDia> resultado = useCase.ventasPorDia(
+                LocalDate.of(2026, 12, 1), LocalDate.of(2026, 12, 2));
+
+        assertEquals(esperado, resultado);
+        verify(repository).ventasPorDia(
+                LocalDateTime.of(2026, 12, 1, 0, 0),
+                LocalDateTime.of(2026, 12, 3, 0, 0));
     }
 }

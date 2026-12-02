@@ -1,9 +1,12 @@
 package com.pos.api.application.usecase;
 
+import com.pos.api.domain.exception.TurnoCajaNoEncontradoException;
+import com.pos.api.domain.model.CierreTurno;
 import com.pos.api.domain.model.ProductoMasVendido;
 import com.pos.api.domain.model.ProductoStockBajo;
 import com.pos.api.domain.model.ResumenVentas;
 import com.pos.api.domain.model.ResumenVentasPorMetodoPago;
+import com.pos.api.domain.model.VentaPorDia;
 import com.pos.api.domain.port.IReporteRepositoryPort;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -12,6 +15,7 @@ import org.springframework.stereotype.Service;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.UUID;
 
 /**
  * Caso de uso: consultar los reportes mínimos de ventas e inventario.
@@ -64,6 +68,24 @@ public class ConsultarReportesUseCase {
     public List<ProductoStockBajo> stockBajo() {
         log.info("Reporte de stock bajo");
         return repository.stockBajo();
+    }
+
+    /** Resumen completo de un turno; lanza 404 si el turno no existe. */
+    public CierreTurno cierreTurno(UUID turnoCajaId) {
+        if (turnoCajaId == null) {
+            throw new IllegalArgumentException("El turno de caja es obligatorio.");
+        }
+        log.info("Reporte de cierre del turno id='{}'", turnoCajaId);
+        return repository.cierreTurno(turnoCajaId)
+                .orElseThrow(() -> new TurnoCajaNoEncontradoException(turnoCajaId));
+    }
+
+    /** Totales de ventas completadas por día; si se omiten las fechas se usa el día actual. */
+    public List<VentaPorDia> ventasPorDia(LocalDate desde, LocalDate hasta) {
+        RangoFechas rango = rango(desde, hasta);
+        log.info("Reporte de ventas por día desde={} hasta={}",
+                rango.desde().toLocalDate(), rango.hasta().toLocalDate().minusDays(1));
+        return repository.ventasPorDia(rango.desde(), rango.hasta());
     }
 
     private RangoFechas rango(LocalDate desde, LocalDate hasta) {
