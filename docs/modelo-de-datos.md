@@ -5,7 +5,7 @@ equipo pueda entender **qué guarda cada tabla, por qué existe y cómo se relac
 tener que leer todo el código.
 
 > **Motor:** PostgreSQL 16 · **Base:** `pos_db` · **Migraciones:** Liquibase
-> **Estado:** MVP `v1.0.0-mvp` · **Tablas de negocio:** 13 · **Changesets:** 8
+> **Estado:** MVP `v1.0.2-mvp` · **Tablas de negocio:** 13 · **Changesets:** 8
 
 Documento relacionado: [`README.md`](../README.md).
 
@@ -751,3 +751,4 @@ databaseChangeLog:
 | **PK** | Primary key / clave primaria |
 | **Check** | Restricción que valida una condición en la base |
 | **Borrado lógico** | Marcar `esta_activo = false` en lugar de borrar |
+| **Anulación** | Pasar una venta a `Anulada`, reponer stock y registrar la auditoría |

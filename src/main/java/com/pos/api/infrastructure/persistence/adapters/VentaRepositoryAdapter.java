@@ -87,12 +87,14 @@ public class VentaRepositoryAdapter implements IVentaRepositoryPort {
         return repository.findById(ventaId).map(ventaMapper::toDomainConDetalle);
     }
 
+    /** Busca una venta bloqueando su fila para evitar anulaciones concurrentes. */
     @Override
     @Transactional
     public Optional<Venta> findByIdParaActualizar(UUID ventaId) {
         return repository.findByIdParaActualizar(ventaId).map(ventaMapper::toDomainConDetalle);
     }
 
+    /** Actualiza el estado a anulada y persiste la auditoría; devuelve la venta recargada. */
     @Override
     @Transactional
     public Venta registrarAnulacion(UUID ventaId,
