@@ -50,9 +50,7 @@ public record ProductoUpdateRequest(
         @DecimalMax(value = "100.00")
         @Digits(integer = 3, fraction = 2)
         BigDecimal descuentoPorcentaje,
-        @NotNull
         Boolean mostrarEnPos,
-        @NotNull
         Boolean estaActivo
 ) {
 }

@@ -31,16 +31,18 @@ public class ConsultarProductosUseCase {
      * Busca productos de forma paginada.
      * Normaliza página y tamaño para evitar valores fuera de rango.
      *
-     * @param filtro texto libre para nombre, SKU o código de barras; puede ser nulo
-     * @param pagina página solicitada (desde 0)
-     * @param tamano tamaño solicitado (se limita a 100)
+     * @param filtro           texto libre para nombre, SKU o código de barras; puede ser nulo
+     * @param incluirInactivos {@code true} para incluir productos desactivados
+     * @param pagina           página solicitada (desde 0)
+     * @param tamano           tamaño solicitado (se limita a 100)
      */
-    public Pagina<Producto> buscar(String filtro, int pagina, int tamano) {
+    public Pagina<Producto> buscar(String filtro, boolean incluirInactivos, int pagina, int tamano) {
         int paginaSegura = Math.max(0, pagina);
         int tamanoSeguro = Math.min(TAMANO_MAXIMO, Math.max(1, tamano));
         String filtroSeguro = (filtro == null || filtro.isBlank()) ? null : filtro.trim();
-        log.info("Buscando productos filtro='{}' pagina={} tamano={}", filtroSeguro, paginaSegura, tamanoSeguro);
-        return repository.buscar(filtroSeguro, paginaSegura, tamanoSeguro);
+        log.info("Buscando productos filtro='{}' incluirInactivos={} pagina={} tamano={}",
+                filtroSeguro, incluirInactivos, paginaSegura, tamanoSeguro);
+        return repository.buscar(filtroSeguro, incluirInactivos, paginaSegura, tamanoSeguro);
     }
 
     /** Busca un producto por su identificador. */

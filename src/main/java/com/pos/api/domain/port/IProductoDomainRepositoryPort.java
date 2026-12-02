@@ -16,11 +16,12 @@ public interface IProductoDomainRepositoryPort {
     /**
      * Busca productos de forma paginada.
      *
-     * @param filtro texto libre para nombre, SKU o código de barras; {@code null} o vacío lista todo
-     * @param pagina número de página (desde 0)
-     * @param tamano cantidad de elementos por página
+     * @param filtro           texto libre para nombre, SKU o código de barras; {@code null} o vacío lista todo
+     * @param incluirInactivos {@code true} para incluir productos con {@code estaActivo=false}
+     * @param pagina           número de página (desde 0)
+     * @param tamano           cantidad de elementos por página
      */
-    Pagina<Producto> buscar(String filtro, int pagina, int tamano);
+    Pagina<Producto> buscar(String filtro, boolean incluirInactivos, int pagina, int tamano);
 
     /** Guarda un producto nuevo o actualiza uno existente. */
     Producto save(Producto producto);

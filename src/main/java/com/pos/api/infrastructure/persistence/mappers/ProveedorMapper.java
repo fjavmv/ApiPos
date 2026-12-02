@@ -39,6 +39,8 @@ public class ProveedorMapper {
         entity.setEmail(proveedor.getEmail());
         entity.setContacto(proveedor.getContacto());
         entity.setEstaActivo(proveedor.getEstaActivo());
+        entity.setFechaAlta(proveedor.getFechaAlta());
+        entity.setUltimaActualizacion(proveedor.getUltimaActualizacion());
         return entity;
     }
 }

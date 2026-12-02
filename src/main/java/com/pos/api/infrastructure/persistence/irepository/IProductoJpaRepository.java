@@ -24,12 +24,15 @@ public interface IProductoJpaRepository extends JpaRepository<ProductoEntity, UU
     @EntityGraph(attributePaths = {"categoria", "marca", "proveedor"})
     @Query("""
             SELECT p FROM ProductoEntity p
-            WHERE :filtro = ''
-               OR LOWER(p.nombre) LIKE LOWER(CONCAT('%', :filtro, '%'))
-               OR LOWER(p.sku) LIKE LOWER(CONCAT('%', :filtro, '%'))
-               OR LOWER(COALESCE(p.codigoBarras, '')) LIKE LOWER(CONCAT('%', :filtro, '%'))
+            WHERE (:incluirInactivos = TRUE OR p.estaActivo = TRUE)
+              AND (:filtro = ''
+                   OR LOWER(p.nombre) LIKE LOWER(CONCAT('%', :filtro, '%'))
+                   OR LOWER(p.sku) LIKE LOWER(CONCAT('%', :filtro, '%'))
+                   OR LOWER(COALESCE(p.codigoBarras, '')) LIKE LOWER(CONCAT('%', :filtro, '%')))
             """)
-    Page<ProductoEntity> buscar(@Param("filtro") String filtro, Pageable pageable);
+    Page<ProductoEntity> buscar(@Param("filtro") String filtro,
+                                @Param("incluirInactivos") boolean incluirInactivos,
+                                Pageable pageable);
 
     @EntityGraph(attributePaths = {"categoria", "marca", "proveedor"})
     Optional<ProductoEntity> findByProductoId(UUID id);

@@ -1,8 +1,9 @@
 # API POS
 
-API REST para la gestión de productos de un punto de venta (POS). Implementa el CRUD de
-productos, listado paginado con búsqueda parcial y búsquedas exactas por SKU, código de barras
-y nombre, con PostgreSQL como base de datos y Liquibase como dueño del esquema.
+API REST para la gestión de un punto de venta (POS). Implementa el CRUD de productos y de los
+catálogos de categorías, marcas y proveedores, listado paginado con búsqueda parcial y
+búsquedas exactas por SKU, código de barras y nombre, con PostgreSQL como base de datos y
+Liquibase como dueño del esquema.
 
 ## Stack
 
@@ -28,8 +29,9 @@ com.pos.api
 ```
 
 - El dominio no depende de Spring ni de JPA.
-- Los casos de uso dependen del puerto `IProductoDomainRepositoryPort`.
-- `ProductoRepositoryAdapter` implementa el puerto con Spring Data JPA.
+- Los casos de uso dependen de puertos de dominio: `IProductoDomainRepositoryPort`,
+  `ICategoriaRepositoryPort`, `IMarcaRepositoryPort` e `IProveedorRepositoryPort`.
+- Los adaptadores de `infrastructure` implementan esos puertos con Spring Data JPA.
 
 ## Requisitos
 
@@ -151,23 +153,66 @@ docker exec pos-postgres psql -U postgres -d pos_db -c \
 
 ## Endpoints
 
+### Productos
+
 Base: `/api/productos`
 
 | Método | Ruta | Descripción | Respuestas |
 |---|---|---|---|
 | `POST` | `/api/productos` | Crear producto | `201`, `400`, `404`, `409` |
-| `GET` | `/api/productos?q=&page=0&size=20` | Listar productos de forma paginada con búsqueda parcial | `200` |
+| `GET` | `/api/productos?q=&incluirInactivos=false&page=0&size=20` | Listar productos de forma paginada con búsqueda parcial | `200` |
 | `GET` | `/api/productos/{productoId}` | Buscar por id | `200`, `404` |
 | `GET` | `/api/productos/sku/{sku}` | Buscar por SKU | `200`, `404` |
 | `GET` | `/api/productos/codigo-barras/{codigoBarras}` | Buscar por código de barras | `200`, `404` |
 | `GET` | `/api/productos/nombre/{nombre}` | Buscar por nombre exacto | `200`, `404` |
-| `PUT` | `/api/productos/{productoId}` | Actualizar producto, incluidos sus flags de estado | `200`, `400`, `404`, `409` |
+| `PUT` | `/api/productos/{productoId}` | Actualizar producto | `200`, `400`, `404`, `409` |
 | `DELETE` | `/api/productos/{productoId}` | Borrado lógico | `204`, `404` |
 
 - `q` busca de forma parcial e insensible a mayúsculas en nombre, SKU y código de barras.
+- El listado devuelve solo productos activos; usa `incluirInactivos=true` para ver los desactivados.
 - `size` se limita a `100`; `page` comienza en `0`.
 - Al crear, el producto siempre queda con `mostrarEnPos=true` y `estaActivo=true`; el DTO de
   creación no acepta esos campos.
+- En la actualización `mostrarEnPos` y `estaActivo` son opcionales y toman `true` si se omiten.
+
+### Categorías
+
+Base: `/api/categorias`
+
+| Método | Ruta | Descripción | Respuestas |
+|---|---|---|---|
+| `POST` | `/api/categorias` | Crear categoría | `201`, `400`, `409` |
+| `GET` | `/api/categorias?q=&incluirInactivos=false&page=0&size=20` | Listar categorías paginadas con búsqueda por nombre | `200` |
+| `GET` | `/api/categorias/{categoriaId}` | Buscar por id | `200`, `404` |
+| `PUT` | `/api/categorias/{categoriaId}` | Actualizar categoría (`estaActivo` opcional) | `200`, `400`, `404`, `409` |
+| `DELETE` | `/api/categorias/{categoriaId}` | Borrado lógico | `204`, `404` |
+
+### Marcas
+
+Base: `/api/marcas`
+
+| Método | Ruta | Descripción | Respuestas |
+|---|---|---|---|
+| `POST` | `/api/marcas` | Crear marca | `201`, `400`, `409` |
+| `GET` | `/api/marcas?q=&incluirInactivos=false&page=0&size=20` | Listar marcas paginadas con búsqueda por nombre | `200` |
+| `GET` | `/api/marcas/{marcaId}` | Buscar por id | `200`, `404` |
+| `PUT` | `/api/marcas/{marcaId}` | Actualizar marca (`estaActivo` opcional) | `200`, `400`, `404`, `409` |
+| `DELETE` | `/api/marcas/{marcaId}` | Borrado lógico | `204`, `404` |
+
+### Proveedores
+
+Base: `/api/proveedores`
+
+| Método | Ruta | Descripción | Respuestas |
+|---|---|---|---|
+| `POST` | `/api/proveedores` | Crear proveedor | `201`, `400`, `409` |
+| `GET` | `/api/proveedores?q=&incluirInactivos=false&page=0&size=20` | Listar proveedores paginados con búsqueda por nombre, documento o email | `200` |
+| `GET` | `/api/proveedores/{proveedorId}` | Buscar por id | `200`, `404` |
+| `PUT` | `/api/proveedores/{proveedorId}` | Actualizar proveedor (`estaActivo` opcional) | `200`, `400`, `404`, `409` |
+| `DELETE` | `/api/proveedores/{proveedorId}` | Borrado lógico | `204`, `404` |
+
+Todos los listados de catálogos devuelven solo registros activos por defecto; usa
+`incluirInactivos=true` para incluir los desactivados.
 
 ### Listado paginado
 
@@ -231,7 +276,7 @@ curl -X POST http://localhost:8080/api/productos \
 |---|---|
 | `400` | Validación del DTO o regla de negocio (`IllegalArgumentException`) |
 | `404` | Producto, categoría, marca o proveedor inexistente |
-| `409` | SKU o código de barras duplicado, o conflicto de integridad en base de datos |
+| `409` | SKU, código de barras, nombre de catálogo o documento fiscal duplicado, o conflicto de integridad en base de datos |
 | `500` | Error no controlado |
 
 La documentación interactiva de OpenAPI está disponible en `/swagger-ui.html` y el documento
@@ -251,6 +296,8 @@ y la devuelve en la respuesta. El patrón de log configurado en `application.yam
 
 - `ProductoTest`: pruebas unitarias de las reglas de stock (`necesitaReposicion`,
   `descontarStock`) sin Spring ni base de datos.
+- `CatalogosUseCaseTest`: pruebas unitarias de los casos de uso de categorías, marcas y
+  proveedores (normalización, duplicados y conservación de estado) con Mockito.
 - `ApiApplicationTests`: verificación de arranque del contexto.
 
 ## Convenciones

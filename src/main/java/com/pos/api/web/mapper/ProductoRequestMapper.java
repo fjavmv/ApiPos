@@ -41,7 +41,7 @@ public class ProductoRequestMapper {
         return domain;
     }
 
-    /** Convierte el DTO de actualización respetando los flags de estado enviados. */
+    /** Convierte el DTO de actualización; los flags omitidos toman el valor {@code true}. */
     public Producto toDomain(ProductoUpdateRequest request) {
         if (request == null) {
             return null;
@@ -61,8 +61,8 @@ public class ProductoRequestMapper {
         domain.setStockActual(request.stockActual());
         domain.setStockMinimo(request.stockMinimo());
         domain.setDescuentoPorcentaje(request.descuentoPorcentaje());
-        domain.setMostrarEnPos(request.mostrarEnPos());
-        domain.setEstaActivo(request.estaActivo());
+        domain.setMostrarEnPos(request.mostrarEnPos() == null || request.mostrarEnPos());
+        domain.setEstaActivo(request.estaActivo() == null || request.estaActivo());
         return domain;
     }
 

@@ -65,16 +65,18 @@ public class ProductoController {
     /**
      * Lista productos de forma paginada con búsqueda parcial por nombre, SKU o código de barras.
      *
-     * @param q    texto a buscar; si se omite, lista todos
-     * @param page número de página (desde 0)
-     * @param size cantidad de elementos por página (máximo 100)
+     * @param q                texto a buscar; si se omite, lista todos
+     * @param incluirInactivos {@code true} para incluir productos desactivados
+     * @param page             número de página (desde 0)
+     * @param size             cantidad de elementos por página (máximo 100)
      */
     @GetMapping
     public ResponseEntity<PaginaResponse<ProductoResponse>> getProductos(
             @RequestParam(required = false) String q,
+            @RequestParam(defaultValue = "false") boolean incluirInactivos,
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "20") int size) {
-        Pagina<Producto> pagina = consultarProductosUseCase.buscar(q, page, size);
+        Pagina<Producto> pagina = consultarProductosUseCase.buscar(q, incluirInactivos, page, size);
         PaginaResponse<ProductoResponse> respuesta = new PaginaResponse<>(
                 pagina.contenido().stream()
                         .map(productoResponseMapper::toResponse)

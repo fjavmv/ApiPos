@@ -1,6 +1,6 @@
 package com.pos.api.web.exception;
 
-import com.pos.api.domain.exception.ProductoDuplicadoException;
+import com.pos.api.domain.exception.RecursoDuplicadoException;
 import com.pos.api.domain.exception.RecursoNoEncontradoException;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
@@ -52,9 +52,9 @@ public class GlobalExceptionHandler {
         return ResponseEntity.status(HttpStatus.NOT_FOUND).body(body);
     }
 
-    /** SKU o código de barras duplicado: responde 409. */
-    @ExceptionHandler(value = {ProductoDuplicadoException.class})
-    public ResponseEntity<Map<String, Object>> handleDuplicado(ProductoDuplicadoException ex) {
+    /** Registros duplicados (SKU, código de barras, nombre o documento fiscal): responde 409. */
+    @ExceptionHandler(value = {RecursoDuplicadoException.class})
+    public ResponseEntity<Map<String, Object>> handleDuplicado(RecursoDuplicadoException ex) {
         Map<String, Object> body = new LinkedHashMap<>();
         body.put("status", HttpStatus.CONFLICT.value());
         body.put("errors", ex.getMessage());

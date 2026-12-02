@@ -40,9 +40,12 @@ public class ProductoRepositoryAdapter implements IProductoDomainRepositoryPort 
 
     @Override
     @Transactional(readOnly = true)
-    public Pagina<Producto> buscar(String filtro, int pagina, int tamano) {
+    public Pagina<Producto> buscar(String filtro, boolean incluirInactivos, int pagina, int tamano) {
         Pageable pageable = PageRequest.of(pagina, tamano, Sort.by(Sort.Direction.ASC, "nombre"));
-        Page<ProductoEntity> page = iProductoJpaRepository.buscar(filtro == null ? "" : filtro, pageable);
+        Page<ProductoEntity> page = iProductoJpaRepository.buscar(
+                filtro == null ? "" : filtro,
+                incluirInactivos,
+                pageable);
         List<Producto> contenido = page.getContent().stream()
                 .map(productoMapper::toDomain)
                 .toList();
