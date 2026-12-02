@@ -3,6 +3,7 @@ package com.pos.api.infrastructure.persistence.adapters;
 import com.pos.api.domain.model.EstadoVenta;
 import com.pos.api.domain.model.Pagina;
 import com.pos.api.domain.model.Venta;
+import com.pos.api.domain.exception.VentaNoEncontradaException;
 import com.pos.api.domain.port.IVentaRepositoryPort;
 import com.pos.api.infrastructure.persistence.entity.VentaEntity;
 import com.pos.api.infrastructure.persistence.irepository.IVentaJpaRepository;
@@ -15,6 +16,7 @@ import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -83,6 +85,28 @@ public class VentaRepositoryAdapter implements IVentaRepositoryPort {
     @Transactional(readOnly = true)
     public Optional<Venta> findById(UUID ventaId) {
         return repository.findById(ventaId).map(ventaMapper::toDomainConDetalle);
+    }
+
+    @Override
+    @Transactional
+    public Optional<Venta> findByIdParaActualizar(UUID ventaId) {
+        return repository.findByIdParaActualizar(ventaId).map(ventaMapper::toDomainConDetalle);
+    }
+
+    @Override
+    @Transactional
+    public Venta registrarAnulacion(UUID ventaId,
+                                    UUID usuarioAnulacionId,
+                                    String motivo,
+                                    LocalDateTime fechaAnulacion) {
+        VentaEntity entity = repository.findById(ventaId)
+                .orElseThrow(() -> new VentaNoEncontradaException(ventaId));
+        ventaMapper.aplicarAnulacion(entity, usuarioAnulacionId, motivo, fechaAnulacion);
+        repository.saveAndFlush(entity);
+        entityManager.clear();
+        return repository.findById(ventaId)
+                .map(ventaMapper::toDomainConDetalle)
+                .orElseThrow(() -> new VentaNoEncontradaException(ventaId));
     }
 
     @Override

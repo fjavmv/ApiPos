@@ -4,6 +4,7 @@ import com.pos.api.domain.model.EstadoVenta;
 import com.pos.api.domain.model.Pagina;
 import com.pos.api.domain.model.Venta;
 
+import java.time.LocalDateTime;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -25,6 +26,15 @@ public interface IVentaRepositoryPort {
 
     /** Busca una venta con su detalle y sus pagos. */
     Optional<Venta> findById(UUID ventaId);
+
+    /** Busca una venta con detalle y pagos y bloquea su fila para anularla. */
+    Optional<Venta> findByIdParaActualizar(UUID ventaId);
+
+    /** Registra la anulación y la auditoría de una venta existente. */
+    Venta registrarAnulacion(UUID ventaId,
+                             UUID usuarioAnulacionId,
+                             String motivo,
+                             LocalDateTime fechaAnulacion);
 
     /** Busca una venta por su número de ticket. */
     Optional<Venta> findByNumeroTicket(String numeroTicket);

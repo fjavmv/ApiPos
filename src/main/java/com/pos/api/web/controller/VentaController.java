@@ -1,9 +1,11 @@
 package com.pos.api.web.controller;
 
+import com.pos.api.application.usecase.AnularVentaUseCase;
 import com.pos.api.application.usecase.ConsultarVentasUseCase;
 import com.pos.api.application.usecase.CrearVentaUseCase;
 import com.pos.api.domain.model.Pagina;
 import com.pos.api.domain.model.Venta;
+import com.pos.api.web.dto.AnularVentaRequest;
 import com.pos.api.web.dto.PaginaResponse;
 import com.pos.api.web.dto.VentaCreateRequest;
 import com.pos.api.web.dto.VentaResponse;
@@ -32,15 +34,18 @@ public class VentaController {
     private final VentaResponseMapper responseMapper;
     private final CrearVentaUseCase crearVentaUseCase;
     private final ConsultarVentasUseCase consultarVentasUseCase;
+    private final AnularVentaUseCase anularVentaUseCase;
 
     public VentaController(VentaRequestMapper requestMapper,
                            VentaResponseMapper responseMapper,
                            CrearVentaUseCase crearVentaUseCase,
-                           ConsultarVentasUseCase consultarVentasUseCase) {
+                           ConsultarVentasUseCase consultarVentasUseCase,
+                           AnularVentaUseCase anularVentaUseCase) {
         this.requestMapper = requestMapper;
         this.responseMapper = responseMapper;
         this.crearVentaUseCase = crearVentaUseCase;
         this.consultarVentasUseCase = consultarVentasUseCase;
+        this.anularVentaUseCase = anularVentaUseCase;
     }
 
     /** Registra una venta completa; responde 201, 400 o 404. */
@@ -83,6 +88,19 @@ public class VentaController {
     @GetMapping("/ticket/{numeroTicket}")
     public ResponseEntity<VentaResponse> getByTicket(@PathVariable String numeroTicket) {
         return toResponseEntity(consultarVentasUseCase.byNumeroTicket(numeroTicket));
+    }
+
+    /**
+     * Anula una venta; solo Administrador y solo si el turno sigue abierto.
+     * Responde 200, 400, 403 o 404.
+     */
+    @PostMapping("/{ventaId}/anular")
+    public ResponseEntity<VentaResponse> anular(@PathVariable UUID ventaId,
+                                                @Valid @RequestBody AnularVentaRequest request,
+                                                Authentication authentication) {
+        Venta anulada = anularVentaUseCase.anular(
+                ventaId, authentication.getName(), request.motivo());
+        return ResponseEntity.ok(responseMapper.toResponse(anulada));
     }
 
     private ResponseEntity<VentaResponse> toResponseEntity(Optional<Venta> venta) {

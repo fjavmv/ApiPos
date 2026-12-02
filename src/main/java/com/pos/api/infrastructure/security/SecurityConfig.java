@@ -66,6 +66,7 @@ public class SecurityConfig {
                                 "/scalar",
                                 "/scalar/**").permitAll()
                         .requestMatchers(HttpMethod.OPTIONS, "/**").permitAll()
+                        .requestMatchers(HttpMethod.POST, "/api/ventas/*/anular").hasRole("Administrador")
                         .requestMatchers("/api/roles/**", "/api/usuarios/**", "/api/reportes/**")
                         .hasRole("Administrador")
                         .anyRequest().authenticated())

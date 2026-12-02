@@ -3,10 +3,12 @@ package com.pos.api.infrastructure.persistence.irepository;
 import com.pos.api.infrastructure.persistence.entity.VentaEntity;
 import com.pos.api.infrastructure.persistence.projection.ResumenVentasProjection;
 import com.pos.api.infrastructure.persistence.projection.VentasPorDiaProjection;
+import jakarta.persistence.LockModeType;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
@@ -41,6 +43,10 @@ public interface IVentaJpaRepository extends JpaRepository<VentaEntity, UUID> {
                              Pageable pageable);
 
     Optional<VentaEntity> findByNumeroTicket(String numeroTicket);
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT v FROM VentaEntity v WHERE v.ventaId = :ventaId")
+    Optional<VentaEntity> findByIdParaActualizar(@Param("ventaId") UUID ventaId);
 
     @Query(value = "SELECT nextval('venta_ticket_seq')", nativeQuery = true)
     Long siguienteNumeroTicket();
