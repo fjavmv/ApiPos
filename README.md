@@ -929,6 +929,18 @@ docker exec -i pos-postgres psql -U postgres -d pos_db -v ON_ERROR_STOP=1 \
   -f - < scripts/seed-productos.sql
 ```
 
+### Usuarios de prueba
+
+Solo el administrador se crea automáticamente al arrancar. Los cajeros se crean por API.
+
+| Usuario | Contraseña | Rol | Origen |
+|---|---|---|---|
+| `admin@pos.local` | `admin123` | `Administrador` | Bootstrap al arrancar (`ADMIN_EMAIL` / `ADMIN_PASSWORD`) |
+| `cajero@pos.local` | `cajero123` | `Cajero` | Se crea con `POST /api/usuarios` (ejemplo abajo) |
+
+> Cambiar `ADMIN_PASSWORD` solo afecta la **creación** del admin. Si el usuario ya existe, la
+> contraseña no se actualiza. Las contraseñas se guardan hasheadas con BCrypt.
+
 ### UUIDs de ejemplo
 
 | Entidad | UUID | Nombre |
@@ -940,14 +952,39 @@ docker exec -i pos-postgres psql -U postgres -d pos_db -v ON_ERROR_STOP=1 \
 | Tarjeta | `44444444-4444-4444-4444-444444444442` | Tarjeta |
 | Transferencia | `44444444-4444-4444-4444-444444444443` | Transferencia |
 
-Productos `BEB-001` a `BEB-010`. `BEB-003` tiene `descuento_porcentaje = 5.00` para probar
-descuentos.
+### Productos de ejemplo
+
+Los scripts crean estos 10 productos con UUID fijos. El stock es el valor **inicial**; cambia
+después de ventas, anulaciones o movimientos de Kardex.
+
+| SKU | `productoId` | Nombre | Precio venta | Stock inicial | Descuento |
+|---|---|---|---|---|---|
+| `BEB-001` | `a0000000-0000-0000-0000-000000000001` | Agua Cristal 600 ml | `2000.00` | 120 | 0% |
+| `BEB-002` | `a0000000-0000-0000-0000-000000000002` | Coca-Cola 400 ml | `3000.00` | 80 | 0% |
+| `BEB-003` | `a0000000-0000-0000-0000-000000000003` | Pepsi 400 ml | `2900.00` | 60 | 5% |
+| `BEB-004` | `a0000000-0000-0000-0000-000000000004` | Jugo Hit Naranja 500 ml | `3500.00` | 40 | 0% |
+| `BEB-005` | `a0000000-0000-0000-0000-000000000005` | Gatorade Azul 500 ml | `4000.00` | 50 | 0% |
+| `BEB-006` | `a0000000-0000-0000-0000-000000000006` | Red Bull 250 ml | `6500.00` | 36 | 0% |
+| `BEB-007` | `a0000000-0000-0000-0000-000000000007` | Leche Entera 1 L | `4200.00` | 48 | 0% |
+| `BEB-008` | `a0000000-0000-0000-0000-000000000008` | Café Molido 250 g | `10500.00` | 30 | 0% |
+| `BEB-009` | `a0000000-0000-0000-0000-000000000009` | Té Verde 25 sobres | `6200.00` | 25 | 0% |
+| `BEB-010` | `a0000000-0000-0000-0000-000000000010` | Agua con Gas 1.5 L | `2500.00` | 70 | 0% |
+
+Los precios son **sin impuesto**. Todos los productos de ejemplo tienen `tasa_impuesto = 0`
+salvo que se modifiquen; `BEB-003` tiene descuento del 5 %.
 
 ### Verificar
 
 ```bash
 docker exec pos-postgres psql -U postgres -d pos_db -c \
-  "SELECT COUNT(*) AS productos FROM productos;"
+  "SELECT COUNT(*) AS categorias FROM categorias; \
+   SELECT COUNT(*) AS marcas FROM marcas; \
+   SELECT COUNT(*) AS proveedores FROM proveedores; \
+   SELECT COUNT(*) AS productos FROM productos;"
+
+docker exec pos-postgres psql -U postgres -d pos_db -c \
+  "SELECT sku, producto_id, nombre, precio_venta, stock_actual
+   FROM productos ORDER BY sku;"
 ```
 
 ---
@@ -987,6 +1024,311 @@ curl http://localhost:8080/actuator/health
 curl http://localhost:8080/scalar
 curl http://localhost:8080/v3/api-docs
 ```
+
+### Guía completa de pruebas manuales (copy/paste)
+
+> **Requisitos:** base recién inicializada, script de datos de ejemplo cargado y `jq`
+> instalado. Si ya existen ventas, turnos o clientes, los IDs y totales pueden variar;
+> ajusta los valores o reinicia la base (paso 12). Los ejemplos usan `jq`; sin él, copia los
+> valores de las respuestas JSON.
+
+Esta guía cubre todos los módulos con datos concretos. Usa `jq` para extraer IDs y tokens;
+si no lo tienes, puedes usar `python3` o copiar los valores de las respuestas.
+
+#### 0) Preparación
+
+En una terminal levanta la base y la aplicación:
+
+```bash
+docker compose up -d
+./mvnw spring-boot:run
+```
+
+En otra terminal carga los datos de ejemplo y ejecuta los `curl`:
+
+```bash
+# Categoría, marca, proveedor y 10 productos
+docker exec -i pos-postgres psql -U postgres -d pos_db -v ON_ERROR_STOP=1 \
+  -f - < scripts/seed-datos-prueba.sql
+```
+
+Variables usadas en los ejemplos:
+
+```bash
+BASE=http://localhost:8080
+ADMIN_EMAIL=admin@pos.local
+ADMIN_PASSWORD=admin123
+CAJERO_EMAIL=cajero@pos.local
+CAJERO_PASSWORD=cajero123
+```
+
+#### 1) Login del administrador
+
+```bash
+ADMIN=$(curl -s -X POST "$BASE/api/auth/login" \
+  -H "Content-Type: application/json" \
+  -d "{\"email\":\"$ADMIN_EMAIL\",\"password\":\"$ADMIN_PASSWORD\"}" \
+  | jq -r .token)
+
+echo "$ADMIN" | cut -c1-25
+```
+
+Esperado: `200` y un token que empieza con `eyJ...`.
+
+#### 2) Crear un cajero
+
+Primero obtén el `rolId` de `Cajero`:
+
+```bash
+ROL_CAJERO=$(curl -s "$BASE/api/roles?incluirInactivos=false" \
+  -H "Authorization: Bearer $ADMIN" \
+  | jq -r '.contenido[] | select(.nombre == "Cajero") | .rolId')
+
+echo "$ROL_CAJERO"
+```
+
+Crea el usuario:
+
+```bash
+curl -i -X POST "$BASE/api/usuarios" \
+  -H "Authorization: Bearer $ADMIN" \
+  -H "Content-Type: application/json" \
+  -d "{
+    \"nombre\": \"Cajero Demo\",
+    \"email\": \"$CAJERO_EMAIL\",
+    \"password\": \"$CAJERO_PASSWORD\",
+    \"rolId\": \"$ROL_CAJERO\"
+  }"
+```
+
+Esperado: `201`. Si responde `409`, el cajero ya existe; puedes continuar.
+
+#### 3) Login del cajero
+
+```bash
+CAJERO=$(curl -s -X POST "$BASE/api/auth/login" \
+  -H "Content-Type: application/json" \
+  -d "{\"email\":\"$CAJERO_EMAIL\",\"password\":\"$CAJERO_PASSWORD\"}" \
+  | jq -r .token)
+```
+
+#### 4) Crear un cliente
+
+```bash
+CLIENTE_RESP=$(curl -s -X POST "$BASE/api/clientes" \
+  -H "Authorization: Bearer $ADMIN" \
+  -H "Content-Type: application/json" \
+  -d '{"documento":"20123456789","nombre":"Cliente Prueba"}')
+
+CLIENTE=$(echo "$CLIENTE_RESP" | jq -r .clienteId)
+echo "$CLIENTE"
+```
+
+Si el documento ya existe (`409`), búscalo:
+
+```bash
+CLIENTE=$(curl -s "$BASE/api/clientes/documento/20123456789" \
+  -H "Authorization: Bearer $ADMIN" | jq -r .clienteId)
+```
+
+#### 5) Abrir el turno de caja
+
+```bash
+TURNO_RESP=$(curl -s -X POST "$BASE/api/turnos-caja/abrir" \
+  -H "Authorization: Bearer $CAJERO" \
+  -H "Content-Type: application/json" \
+  -d '{"montoInicial":100.00}')
+
+TURNO=$(echo "$TURNO_RESP" | jq -r .turnoCajaId)
+echo "$TURNO"
+```
+
+Si responde `400` porque ya hay un turno abierto, usa el actual:
+
+```bash
+TURNO=$(curl -s "$BASE/api/turnos-caja/abierto" \
+  -H "Authorization: Bearer $CAJERO" | jq -r .turnoCajaId)
+```
+
+#### 6) Crear una venta
+
+Usamos:
+
+- `BEB-001` × 2 = `4000.00`
+- `BEB-002` × 1 = `3000.00`
+- Total = `7000.00`
+- Pagos: `3500.00` efectivo + `3500.00` tarjeta
+
+```bash
+VENTA_RESP=$(curl -s -X POST "$BASE/api/ventas" \
+  -H "Authorization: Bearer $CAJERO" \
+  -H "Content-Type: application/json" \
+  -d "{
+    \"clienteId\": \"$CLIENTE\",
+    \"items\": [
+      {\"productoId\": \"a0000000-0000-0000-0000-000000000001\", \"cantidad\": 2},
+      {\"productoId\": \"a0000000-0000-0000-0000-000000000002\", \"cantidad\": 1}
+    ],
+    \"pagos\": [
+      {\"metodoPagoId\": \"44444444-4444-4444-4444-444444444441\", \"monto\": 3500.00},
+      {\"metodoPagoId\": \"44444444-4444-4444-4444-444444444442\", \"monto\": 3500.00, \"referencia\": \"REF-1\"}
+    ]
+  }")
+
+VENTA=$(echo "$VENTA_RESP" | jq -r .ventaId)
+TICKET=$(echo "$VENTA_RESP" | jq -r .numeroTicket)
+echo "venta=$VENTA ticket=$TICKET"
+```
+
+Esperado: `201`, `estado = Completada`, `total = 7000.00`.
+
+#### 7) Consultar la venta
+
+```bash
+curl -s "$BASE/api/ventas/$VENTA" \
+  -H "Authorization: Bearer $CAJERO" | jq '{numeroTicket, estado, total, detalles, pagos}'
+
+curl -s "$BASE/api/ventas/ticket/$TICKET" \
+  -H "Authorization: Bearer $CAJERO" | jq '{numeroTicket, estado, total}'
+
+curl -s "$BASE/api/ventas?estado=Completada&turnoCajaId=$TURNO" \
+  -H "Authorization: Bearer $CAJERO" | jq '{totalElementos, contenido}'
+```
+
+#### 8) Reportes (solo administrador)
+
+```bash
+curl -s "$BASE/api/reportes/resumen-ventas" \
+  -H "Authorization: Bearer $ADMIN" | jq
+
+curl -s "$BASE/api/reportes/ventas-por-metodo-pago" \
+  -H "Authorization: Bearer $ADMIN" | jq
+
+curl -s "$BASE/api/reportes/productos-mas-vendidos?limite=5" \
+  -H "Authorization: Bearer $ADMIN" | jq
+
+curl -s "$BASE/api/reportes/stock-bajo" \
+  -H "Authorization: Bearer $ADMIN" | jq
+
+curl -s "$BASE/api/reportes/cierre-turno/$TURNO" \
+  -H "Authorization: Bearer $ADMIN" | jq
+
+curl -s "$BASE/api/reportes/ventas-por-dia" \
+  -H "Authorization: Bearer $ADMIN" | jq
+```
+
+Comprueba que `resumen-ventas.total` incluye los `7000.00` de la venta y que
+`cierre-turno.totalEfectivo` es `3500.00`.
+
+#### 9) Anular la venta (solo administrador)
+
+```bash
+curl -i -X POST "$BASE/api/ventas/$VENTA/anular" \
+  -H "Authorization: Bearer $ADMIN" \
+  -H "Content-Type: application/json" \
+  -d '{"motivo":"Prueba manual de anulación"}'
+```
+
+Esperado: `200`, `estado = Anulada`, `motivoAnulacion`, `fechaAnulacion` y
+`usuarioAnulacionId`.
+
+Verifica el stock y el Kardex:
+
+```bash
+curl -s "$BASE/api/productos/a0000000-0000-0000-0000-000000000001" \
+  -H "Authorization: Bearer $CAJERO" | jq '{sku, stockActual}'
+
+curl -s "$BASE/api/movimientos-stock?productoId=a0000000-0000-0000-0000-000000000001&page=0&size=5" \
+  -H "Authorization: Bearer $CAJERO" | jq '.contenido[] | {tipo, cantidad, motivo, ventaId}'
+```
+
+Esperado: el stock vuelve a `120` y aparecen dos movimientos, `SALIDA` (venta) y `ENTRADA`
+(anulación).
+
+Vuelve a consultar el resumen: la venta anulada ya no suma.
+
+```bash
+curl -s "$BASE/api/reportes/resumen-ventas" \
+  -H "Authorization: Bearer $ADMIN" | jq '.total'
+```
+
+#### 10) Cerrar el turno
+
+Si anulaste la única venta, el efectivo esperado es el monto inicial (`100.00`):
+
+```bash
+curl -s -X PUT "$BASE/api/turnos-caja/$TURNO/cerrar" \
+  -H "Authorization: Bearer $CAJERO" \
+  -H "Content-Type: application/json" \
+  -d '{"montoFinalReal":100.00}' \
+  | jq '{montoInicial, montoFinalSistema, montoFinalReal, diferencia, estado}'
+```
+
+Si **no** anulaste la venta, el efectivo esperado es `100.00 + 3500.00 = 3600.00`; usa ese
+valor en `montoFinalReal`.
+
+#### 11) Casos de error esperados
+
+| Caso | Comando | Código |
+|---|---|---|
+| Sin token | `curl -i "$BASE/api/productos"` | `401` |
+| Cajero en reportes | `curl -i "$BASE/api/reportes/resumen-ventas" -H "Authorization: Bearer $CAJERO"` | `403` |
+| Recurso inexistente | `curl -i "$BASE/api/productos/99999999-9999-9999-9999-999999999999" -H "Authorization: Bearer $ADMIN"` | `404` |
+| Ruta inexistente | `curl -i "$BASE/api/no-existe" -H "Authorization: Bearer $ADMIN"` | `404` |
+| Método no permitido | `curl -i -X DELETE "$BASE/api/productos" -H "Authorization: Bearer $ADMIN"` | `405` |
+| JSON mal formado | `curl -i -X POST "$BASE/api/categorias" -H "Authorization: Bearer $ADMIN" -H "Content-Type: application/json" -d '{bad'` | `400` |
+| Content-Type no soportado | `curl -i -X POST "$BASE/api/categorias" -H "Authorization: Bearer $ADMIN" -H "Content-Type: text/plain" -d 'texto'` | `415` |
+| Documento duplicado | Crear dos veces el mismo cliente | `409` |
+| Pagos que no suman | Venta con `pagos` por un monto distinto al total | `400` |
+| Anular venta de turno cerrado | Crear una venta, cerrar el turno y luego intentar anularla | `400` |
+| Cajero anula venta | `POST /api/ventas/{id}/anular` con token de cajero | `403` |
+
+#### 12) Limpieza y repetición
+
+Los ejemplos crean un cliente, un cajero, un turno y una venta. Para repetir desde cero:
+
+```bash
+# Destructivo: elimina todos los datos y vuelve a crear el esquema
+docker compose down -v
+docker compose up -d
+./mvnw spring-boot:run
+```
+
+También puedes usar un documento de cliente distinto en cada corrida y dejar los datos de
+prueba. No borres datos de producción con estos comandos.
+
+#### 13) Patrón para CRUD de catálogos
+
+El mismo patrón aplica a categorías, marcas, proveedores, clientes, roles y usuarios.
+
+```bash
+# Crear
+CATEGORIA=$(curl -s -X POST "$BASE/api/categorias" \
+  -H "Authorization: Bearer $ADMIN" \
+  -H "Content-Type: application/json" \
+  -d '{"nombre":"Categoría Prueba"}' | jq -r .categoriaId)
+
+# Consultar
+curl -s "$BASE/api/categorias/$CATEGORIA" \
+  -H "Authorization: Bearer $ADMIN" | jq
+
+# Actualizar
+curl -s -X PUT "$BASE/api/categorias/$CATEGORIA" \
+  -H "Authorization: Bearer $ADMIN" \
+  -H "Content-Type: application/json" \
+  -d '{"nombre":"Categoría Prueba Editada","estaActivo":true}' | jq
+
+# Listar
+curl -s "$BASE/api/categorias?q=Prueba&incluirInactivos=true" \
+  -H "Authorization: Bearer $ADMIN" | jq
+
+# Borrado lógico
+curl -i -X DELETE "$BASE/api/categorias/$CATEGORIA" \
+  -H "Authorization: Bearer $ADMIN"
+```
+
+Para probar duplicados, crea dos veces la misma categoría: el segundo `POST` responde `409`.
+Para inventario, usa `POST /api/movimientos-stock` con `tipo = ENTRADA`, `SALIDA` o `AJUSTE`.
 
 ---
 

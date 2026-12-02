@@ -13,6 +13,8 @@ desarrolla en `Develop`.
 - Nuevo `docs/estado-y-pendientes.md` con el estado del proyecto, riesgos, deuda técnica y
   prioridades para la próxima versión.
 - Nuevo `CHANGELOG.md` con el detalle de cambios entre tags.
+- README con guía completa de pruebas manuales: credenciales, usuarios, productos de ejemplo,
+  IDs fijos y flujo `copy/paste` para todos los módulos.
 - Sincronización de ramas: `main` y `Develop` quedan en el mismo commit para que `main` no
   esté adelantada.
 - Sin cambios funcionales ni de esquema.
