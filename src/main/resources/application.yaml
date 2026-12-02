@@ -8,7 +8,7 @@ spring:
 
   # 🐘 PostgreSQL
   datasource:
-    url: jdbc:postgresql://localhost:5433/pos_db
+    url: ${DB_URL:jdbc:postgresql://localhost:5433/pos_db}
     username: ${DB_USERNAME:postgres}
     password: ${DB_PASSWORD:postgres}
     driver-class-name: org.postgresql.Driver
@@ -16,7 +16,7 @@ spring:
   jpa:
     hibernate:
       ddl-auto: validate
-    show-sql: true
+    show-sql: false
     open-in-view: false
     properties:
       hibernate:
@@ -24,11 +24,37 @@ spring:
   liquibase:
     change-log: classpath:db/changelog/db.changelog-master.yaml
 
+security:
+  jwt:
+    # Debe tener al menos 32 bytes para HS256. Sobrescribir en producción.
+    secret: ${JWT_SECRET:cambia-esta-clave-en-produccion-pos-api-2026-segura}
+    expiration-minutes: ${JWT_EXPIRATION_MINUTES:480}
+  admin:
+    nombre: ${ADMIN_NOMBRE:Administrador}
+    email: ${ADMIN_EMAIL:admin@pos.local}
+    password: ${ADMIN_PASSWORD:admin123}
+
 server:
   port: 8080
+
+scalar:
+  enabled: true
+  path: /scalar
+  url: /v3/api-docs
+  page-title: API POS
+  dark-mode: true
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health
+  endpoint:
+    health:
+      show-details: never
 
 logging:
   pattern:
     console: "%d{yyyy-MM-dd HH:mm:ss.SSS} [%thread] [traceId=%X{traceId:-N/A}] %-5level %logger{36} - %msg%n"
   level:
-    com.pos.api: DEBUG
+    com.pos.api: INFO

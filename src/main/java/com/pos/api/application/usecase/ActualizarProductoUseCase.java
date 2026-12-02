@@ -1,5 +1,6 @@
 package com.pos.api.application.usecase;
 
+import com.pos.api.application.validation.ProductoReferenciaValidator;
 import com.pos.api.domain.model.Producto;
 import com.pos.api.domain.port.IProductoDomainRepositoryPort;
 import com.pos.api.domain.exception.ProductoDuplicadoException;
@@ -10,15 +11,18 @@ import java.util.UUID;
 
 /**
  * Caso de uso: actualizar un producto existente.
- * Verifica la existencia del registro y que SKU/código de barras no pertenezcan
- * a otro producto antes de copiar los datos de entrada.
+ * Verifica la existencia del registro, las referencias de catálogo y que
+ * SKU/código de barras no pertenezcan a otro producto antes de copiar los datos.
  */
 @Service
 public class ActualizarProductoUseCase {
     private final IProductoDomainRepositoryPort repository;
+    private final ProductoReferenciaValidator referenciaValidator;
 
-    public ActualizarProductoUseCase(IProductoDomainRepositoryPort repository) {
+    public ActualizarProductoUseCase(IProductoDomainRepositoryPort repository,
+                                     ProductoReferenciaValidator referenciaValidator) {
         this.repository = repository;
+        this.referenciaValidator = referenciaValidator;
     }
 
     /**
@@ -34,6 +38,7 @@ public class ActualizarProductoUseCase {
     public Producto actualizar(UUID productoId, Producto productoActualizado) {
         Producto existe = repository.findByProductoId(productoId)
                 .orElseThrow(()-> new ProductoNoEncontradoException("No existe el producto con el id: " + productoId));
+        referenciaValidator.validar(productoActualizado);
         if (repository.existsBySkuAndProductoIdNot(productoActualizado.getSku(), productoId)) {
             throw new ProductoDuplicadoException("SKU ya registrado: " + productoActualizado.getSku());
         }

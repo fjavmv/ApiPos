@@ -1,0 +1,25 @@
+databaseChangeLog:
+  - changeSet:
+      id: 005-create-clientes
+      author: javier
+      comment: Módulo de clientes para asociar ventas y emitir tickets.
+      changes:
+        - createTable:
+            tableName: clientes
+            columns:
+              - column: { name: cliente_id, type: uuid, constraints: { primaryKey: true, nullable: false } }
+              - column: { name: documento, type: varchar(50), constraints: { nullable: false, unique: true } }
+              - column: { name: nombre, type: varchar(150), constraints: { nullable: false } }
+              - column: { name: direccion, type: varchar(255) }
+              - column: { name: telefono, type: varchar(50) }
+              - column: { name: email, type: varchar(100) }
+              - column: { name: esta_activo, type: boolean, constraints: { nullable: false }, defaultValueBoolean: true }
+              - column: { name: fecha_alta, type: timestamp, constraints: { nullable: false } }
+              - column: { name: ultima_actualizacion, type: timestamp, constraints: { nullable: false } }
+
+        - createIndex:
+            tableName: clientes
+            indexName: idx_clientes_nombre
+            columns:
+              - column:
+                  name: nombre

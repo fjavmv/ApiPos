@@ -1,0 +1,66 @@
+databaseChangeLog:
+  - changeSet:
+      id: 002-align-schema
+      author: javier
+      comment: Alinea defaults, unicidad e índices con el diseño DB POS.
+      changes:
+        - addDefaultValue:
+            tableName: categorias
+            columnName: esta_activo
+            defaultValueBoolean: true
+        - addDefaultValue:
+            tableName: marcas
+            columnName: esta_activo
+            defaultValueBoolean: true
+        - addDefaultValue:
+            tableName: proveedores
+            columnName: esta_activo
+            defaultValueBoolean: true
+        - addUniqueConstraint:
+            tableName: proveedores
+            columnNames: documento_fiscal
+            constraintName: uq_proveedores_documento_fiscal
+        - addDefaultValue:
+            tableName: productos
+            columnName: stock_actual
+            defaultValueNumeric: 0
+        - addDefaultValue:
+            tableName: productos
+            columnName: stock_minimo
+            defaultValueNumeric: 0
+        - addDefaultValue:
+            tableName: productos
+            columnName: descuento_porcentaje
+            defaultValueNumeric: 0
+        - addDefaultValue:
+            tableName: productos
+            columnName: mostrar_en_pos
+            defaultValueBoolean: true
+        - addDefaultValue:
+            tableName: productos
+            columnName: esta_activo
+            defaultValueBoolean: true
+        - createIndex:
+            tableName: productos
+            indexName: idx_productos_nombre
+            columns:
+              - column:
+                  name: nombre
+        - createIndex:
+            tableName: productos
+            indexName: idx_productos_categoria
+            columns:
+              - column:
+                  name: categoria_id
+        - createIndex:
+            tableName: productos
+            indexName: idx_productos_marca
+            columns:
+              - column:
+                  name: marca_id
+        - createIndex:
+            tableName: productos
+            indexName: idx_productos_proveedor
+            columns:
+              - column:
+                  name: proveedor_id

@@ -1,11 +1,11 @@
 package com.pos.api.domain.exception;
 
 /**
- * Se lanza cuando un producto intenta reutilizar un SKU o código de barras ya registrado.
- * El manejador web la traduce a HTTP 409.
+ * Se lanza cuando el SKU o el código de barras de un producto ya están registrados.
  */
-public class ProductoDuplicadoException extends RuntimeException {
-    public ProductoDuplicadoException(String message) {
-        super(message);
+public class ProductoDuplicadoException extends RecursoDuplicadoException {
+
+    public ProductoDuplicadoException(String mensaje) {
+        super(mensaje);
     }
 }

@@ -29,6 +29,8 @@ public class MarcaMapper {
         marcaEntity.setMarcaId(marca.getMarcaId());
         marcaEntity.setNombre(marca.getNombre());
         marcaEntity.setEstaActivo(marca.getEstaActivo());
+        marcaEntity.setFechaAlta(marca.getFechaAlta());
+        marcaEntity.setUltimaActualizacion(marca.getUltimaActualizacion());
         return marcaEntity;
     }
 }

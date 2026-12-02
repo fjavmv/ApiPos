@@ -1,8 +1,8 @@
 package com.pos.api.domain.port;
 
+import com.pos.api.domain.model.Pagina;
 import com.pos.api.domain.model.Producto;
 
-import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -12,14 +12,28 @@ import java.util.UUID;
  * {@code infrastructure.persistence.adapters}.
  */
 public interface IProductoDomainRepositoryPort {
-    /** Recupera todos los productos. */
-    List<Producto> findAll();
+
+    /**
+     * Busca productos de forma paginada.
+     *
+     * @param filtro           texto libre para nombre, SKU o código de barras; {@code null} o vacío lista todo
+     * @param incluirInactivos {@code true} para incluir productos con {@code estaActivo=false}
+     * @param pagina           número de página (desde 0)
+     * @param tamano           cantidad de elementos por página
+     */
+    Pagina<Producto> buscar(String filtro, boolean incluirInactivos, int pagina, int tamano);
 
     /** Guarda un producto nuevo o actualiza uno existente. */
     Producto save(Producto producto);
 
     /** Busca un producto por su identificador. */
     Optional<Producto> findByProductoId(UUID productoId);
+
+    /**
+     * Busca un producto por su identificador y bloquea la fila hasta el fin de la transacción.
+     * Se usa para actualizar el stock sin condiciones de carrera.
+     */
+    Optional<Producto> findByProductoIdParaActualizar(UUID productoId);
 
     /** Busca un producto por su SKU. */
     Optional<Producto> findBySku(String sku);
