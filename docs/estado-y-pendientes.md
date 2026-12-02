@@ -47,7 +47,7 @@ observabilidad.
 | Ventas | ✅ Completo | Ticket, detalle, pagos mixtos, impuestos, descuentos, stock y Kardex | Devoluciones, notas de crédito, venta pendiente, reservas |
 | Anulación | ✅ Completo | Solo admin, turno abierto, motivo, auditoría, reposición de stock | Reintegro automático de pagos |
 | Reportes | 🟡 Parcial | Resumen, medios de pago, más vendidos, stock bajo, cierre de turno, ventas por día | Exportación CSV/PDF, ventas por cliente/cajero, ganancia, anulaciones |
-| Documentación | ✅ Completo | README, guía de datos, changelog, Scalar, Javadoc y guía de pruebas manuales | Guía de despliegue y runbook de producción |
+| Documentación | ✅ Completo | README, guía de datos, changelog, Scalar, Javadoc, guía de pruebas manuales y propuesta de frontend | Guía de despliegue y runbook de producción |
 | Pruebas | 🟡 Parcial | 106 pruebas unitarias y de contexto | Pruebas HTTP de integración, Testcontainers, carga y concurrencia |
 | Despliegue | 🟡 Parcial | Jar ejecutable, Docker Compose para PostgreSQL, health check | Dockerfile de la app, CI/CD, backups, métricas, logs estructurados |
 

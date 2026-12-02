@@ -7,7 +7,8 @@ probar y extender.
 > **Estado:** MVP `v1.0.3-mvp` (API `1.0.2`). Esquema completo de 13 tablas de negocio y 8 migraciones de Liquibase.
 >
 > Historial de versiones: [`CHANGELOG.md`](CHANGELOG.md) ·
-> Estado y pendientes: [`docs/estado-y-pendientes.md`](docs/estado-y-pendientes.md)
+> Estado y pendientes: [`docs/estado-y-pendientes.md`](docs/estado-y-pendientes.md) ·
+> Propuesta de frontend: [`docs/frontend-propuesta.md`](docs/frontend-propuesta.md)
 > Documentación interactiva con **Scalar** en `/scalar` y documento OpenAPI en `/v3/api-docs`.
 
 | Componente | Tecnología |

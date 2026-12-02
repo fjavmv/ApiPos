@@ -15,6 +15,8 @@ desarrolla en `Develop`.
 - Nuevo `CHANGELOG.md` con el detalle de cambios entre tags.
 - README con guía completa de pruebas manuales: credenciales, usuarios, productos de ejemplo,
   IDs fijos y flujo `copy/paste` para todos los módulos.
+- Nuevo `docs/frontend-propuesta.md` con la maqueta, arquitectura y plan de implementación
+  del frontend web con Tailwind CSS + TypeScript.
 - Sincronización de ramas: `main` y `Develop` quedan en el mismo commit para que `main` no
   esté adelantada.
 - Sin cambios funcionales ni de esquema.
