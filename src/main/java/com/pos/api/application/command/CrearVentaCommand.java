@@ -18,6 +18,6 @@ public record CrearVentaCommand(
     }
 
     /** Pago informado por el cliente del POS. */
-    public record Pago(UUID metodoPagoId, BigDecimal monto, String referencia) {
+    public record Pago(UUID metodoPagoId, BigDecimal monto, BigDecimal montoRecibido, String referencia) {
     }
 }

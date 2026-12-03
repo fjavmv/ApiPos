@@ -11,6 +11,8 @@ public record PagoResponse(
         UUID metodoPagoId,
         String metodoPagoNombre,
         BigDecimal monto,
+        BigDecimal montoRecibido,
+        BigDecimal cambioEntregado,
         String referencia
 ) {
 }

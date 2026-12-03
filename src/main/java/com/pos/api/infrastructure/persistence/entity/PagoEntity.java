@@ -27,6 +27,12 @@ public class PagoEntity extends AuditableEntity {
     @Column(nullable = false, precision = 10, scale = 2)
     private BigDecimal monto;
 
+    @Column(name = "monto_recibido", precision = 10, scale = 2)
+    private BigDecimal montoRecibido;
+
+    @Column(name = "cambio_entregado", nullable = false, precision = 10, scale = 2)
+    private BigDecimal cambioEntregado;
+
     @Column(length = 100)
     private String referencia;
 
@@ -60,6 +66,22 @@ public class PagoEntity extends AuditableEntity {
 
     public void setMonto(BigDecimal monto) {
         this.monto = monto;
+    }
+
+    public BigDecimal getMontoRecibido() {
+        return montoRecibido;
+    }
+
+    public void setMontoRecibido(BigDecimal montoRecibido) {
+        this.montoRecibido = montoRecibido;
+    }
+
+    public BigDecimal getCambioEntregado() {
+        return cambioEntregado;
+    }
+
+    public void setCambioEntregado(BigDecimal cambioEntregado) {
+        this.cambioEntregado = cambioEntregado;
     }
 
     public String getReferencia() {

@@ -5,7 +5,7 @@ equipo pueda entender **qué guarda cada tabla, por qué existe y cómo se relac
 tener que leer todo el código.
 
 > **Motor:** PostgreSQL 16 · **Base:** `pos_db` · **Migraciones:** Liquibase
-> **Estado:** MVP `v1.0.3-mvp` (API `1.0.2`) · **Tablas de negocio:** 13 · **Changesets:** 8
+> **Estado:** MVP `v1.0.3-mvp` (API `1.0.2`) + cambio de efectivo · **Tablas de negocio:** 13 · **Changesets:** 9
 
 Documento relacionado: [`README.md`](../README.md).
 
@@ -449,16 +449,30 @@ Desglose de cómo se pagó el ticket. Permite pagos mixtos.
 | `pago_id` | `uuid` | No | — | PK | Identificador único |
 | `venta_id` | `uuid` | No | — | FK → `ventas` | Ticket |
 | `metodo_pago_id` | `uuid` | No | — | FK → `metodos_pago` | Forma de pago |
-| `monto` | `numeric(10,2)` | No | — | `> 0` | Monto pagado |
+| `monto` | `numeric(10,2)` | No | — | `> 0` | Importe aplicado a la venta |
+| `monto_recibido` | `numeric(10,2)` | Sí | — | `>= monto` si no es nulo | Efectivo entregado por el cliente |
+| `cambio_entregado` | `numeric(10,2)` | No | `0` | `>= 0` | Vuelto calculado por el backend |
 | `referencia` | `varchar(100)` | Sí | — | — | Nro. de operación, etc. |
 | `fecha_alta` | `timestamp` | No | — | — | Fecha de creación |
 | `ultima_actualizacion` | `timestamp` | No | — | — | Última modificación |
 
 **Índices:** PK, `idx_pagos_venta`, `idx_pagos_metodo`.
-**Restricción:** `ck_pagos_monto` (`monto > 0`).
+**Restricciones:**
+- `ck_pagos_monto` (`monto > 0`).
+- `ck_pagos_cambio`:
+  - si `monto_recibido IS NULL` → `cambio_entregado = 0`;
+  - si `monto_recibido IS NOT NULL` → `monto_recibido >= monto` y
+    `cambio_entregado = monto_recibido - monto`.
 
-**Regla:** la suma de pagos debe ser **exactamente** `ventas.total`. Se valida en la
-aplicación antes de guardar.
+**Reglas:**
+- La suma de `monto` debe ser **exactamente** `ventas.total`. Se valida en la aplicación
+  antes de guardar.
+- Solo el efectivo usa `monto_recibido`; tarjeta y transferencia lo dejan en `NULL`.
+- `cambio_entregado` **nunca** lo envía el cliente: lo calcula
+  `Pago.registrarPagoEfectivo(...)`.
+- Si en efectivo se omite `monto_recibido`, se asume pago exacto y el cambio es `0`.
+- El cierre de caja suma `monto`, no `monto_recibido`: el cambio entregado no es una venta
+  adicional ni un egreso del turno.
 
 ---
 
@@ -497,10 +511,10 @@ transacción**:
    subtotal   = base − descuento
    impuesto   = subtotal × tasa_impuesto / 100
    ```
-4. Suma totales y valida que los pagos coincidan con el total.
+4. Suma totales y valida que `Σ pagos.monto` coincida con el total.
 5. Inserta `ventas`.
 6. Inserta `detalle_ventas`.
-7. Inserta `pagos`.
+7. Inserta `pagos`, incluyendo `monto_recibido` y `cambio_entregado` cuando es efectivo.
 8. Actualiza `productos.stock_actual`.
 9. Inserta un `movimientos_stock` de tipo `SALIDA` por cada producto.
 10. Si algo falla, hace **rollback** completo.
@@ -522,7 +536,29 @@ JOIN productos p      ON p.producto_id = d.producto_id
 WHERE v.numero_ticket = 'TICK-000001';
 ```
 
-### 7.1 Anulación de una venta
+### 7.1 Cálculo del cambio de efectivo
+
+El cambio se calcula antes de persistir la venta, en el modelo de dominio:
+
+```text
+monto_recibido   = efectivo entregado (opcional; si falta, se usa monto)
+cambio_entregado = monto_recibido - monto
+```
+
+| Caso | `monto_recibido` | `cambio_entregado` |
+|---|---|---|
+| Efectivo, pago exacto | `monto` | `0.00` |
+| Efectivo, recibido mayor | valor informado | diferencia |
+| Efectivo, recibido menor | — | error `400`, no se guarda |
+| Tarjeta/transferencia | `NULL` | `0.00` |
+
+Reglas de integridad:
+
+- `ck_pagos_cambio` impide cambios negativos o inconsistentes.
+- El cliente no puede enviar `cambio_entregado`; el DTO solo acepta `montoRecibido`.
+- El efectivo esperado del turno se calcula con `monto`, no con `monto_recibido`.
+
+### 7.2 Anulación de una venta
 
 La anulación también es transaccional:
 
@@ -555,9 +591,10 @@ El esquema se crea desde cero al arrancar la aplicación. Los changesets viven e
 | `006-create-turnos-caja` | `turnos_caja`, FKs, checks, índices y unique parcial de turno abierto |
 | `007-create-ventas` | Secuencia de tickets, `metodos_pago`, `ventas`, `detalle_ventas`, `pagos`, FKs, índices, checks y métodos de pago iniciales |
 | `008-anulacion-ventas` | Columnas de auditoría de anulación en `ventas`, FK a usuarios, índice y check |
+| `009-cambio-efectivo` | Columnas `pagos.monto_recibido` y `pagos.cambio_entregado`, default `0` y check `ck_pagos_cambio` |
 
 **Nunca edites un changeset ya aplicado.** Liquibase guarda checksums y fallará al
-arrancar. Para cambiar algo, crea un changeset nuevo (`009-...`).
+arrancar. Para cambiar algo, crea un changeset nuevo (`010-...`).
 
 ---
 
@@ -644,6 +681,9 @@ WHERE t.turno_caja_id = '<UUID>'
 GROUP BY t.turno_caja_id, t.monto_inicial;
 ```
 
+> La consulta suma `p.monto` (importe aplicado), no `p.monto_recibido`. El cambio entregado
+> ya está descontado del efectivo real y no debe sumarse dos veces.
+
 ### Kardex de un producto
 
 ```sql
@@ -693,7 +733,7 @@ GROUP BY estado;  -- debe devolver 0 o 1 fila con count = 1
 ## 11. Cómo cambiar el esquema
 
 1. Crea un archivo nuevo en `src/main/resources/db/changelog/`, por ejemplo
-   `009-agregar-campo.yaml`.
+   `010-agregar-campo.yaml`.
 2. Usa un `id` nuevo y único.
 3. Agrega el `include` al final de `db.changelog-master.yaml`.
 4. Arranca la aplicación: Liquibase aplica el cambio.
@@ -705,7 +745,7 @@ Ejemplo:
 ```yaml
 databaseChangeLog:
   - changeSet:
-      id: 009-agregar-campo-ejemplo
+      id: 010-agregar-campo-ejemplo
       author: javier
       changes:
         - addColumn:

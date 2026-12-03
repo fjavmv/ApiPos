@@ -102,7 +102,7 @@ class VentaUseCaseTest {
                 null,
                 List.of(new CrearVentaCommand.Item(productoId, cantidad)),
                 List.of(new CrearVentaCommand.Pago(efectivo.getMetodoPagoId(),
-                        new BigDecimal(monto), null))
+                        new BigDecimal(monto), null, null))
         );
     }
 
@@ -151,14 +151,106 @@ class VentaUseCaseTest {
         CrearVentaCommand comando = new CrearVentaCommand(null,
                 List.of(new CrearVentaCommand.Item(producto.getProductoId(), 2)),
                 List.of(
-                        new CrearVentaCommand.Pago(efectivo.getMetodoPagoId(), new BigDecimal("40.00"), null),
-                        new CrearVentaCommand.Pago(tarjeta.getMetodoPagoId(), new BigDecimal("60.00"), "OP-1")
+                        new CrearVentaCommand.Pago(efectivo.getMetodoPagoId(), new BigDecimal("40.00"), null, null),
+                        new CrearVentaCommand.Pago(tarjeta.getMetodoPagoId(), new BigDecimal("60.00"), null, "OP-1")
                 ));
 
         Venta venta = useCase.ejecutar(comando, "cajero@pos.local");
 
         assertEquals(new BigDecimal("100.00"), venta.getTotal());
         assertEquals(2, venta.getPagos().size());
+    }
+
+    @Test
+    @DisplayName("En efectivo, el pago registra el monto recibido y el cambio")
+    void deberiaRegistrarCambioEnEfectivo() {
+        Producto producto = producto("100.00", "0.00", "0.00", 10);
+        productoDisponible(producto);
+
+        CrearVentaCommand comando = new CrearVentaCommand(null,
+                List.of(new CrearVentaCommand.Item(producto.getProductoId(), 1)),
+                List.of(new CrearVentaCommand.Pago(
+                        efectivo.getMetodoPagoId(),
+                        new BigDecimal("100.00"),
+                        new BigDecimal("200.00"),
+                        null)));
+
+        Venta venta = useCase.ejecutar(comando, "cajero@pos.local");
+
+        Pago pago = venta.getPagos().get(0);
+        assertEquals(new BigDecimal("200.00"), pago.getMontoRecibido());
+        assertEquals(new BigDecimal("100.00"), pago.getCambioEntregado());
+    }
+
+    @Test
+    @DisplayName("Un pago en efectivo con monto recibido menor al pago se rechaza")
+    void deberiaRechazarEfectivoInsuficienteEnVenta() {
+        Producto producto = producto("100.00", "0.00", "0.00", 10);
+        productoDisponible(producto);
+
+        CrearVentaCommand comando = new CrearVentaCommand(null,
+                List.of(new CrearVentaCommand.Item(producto.getProductoId(), 1)),
+                List.of(new CrearVentaCommand.Pago(
+                        efectivo.getMetodoPagoId(),
+                        new BigDecimal("100.00"),
+                        new BigDecimal("50.00"),
+                        null)));
+
+        assertThrows(IllegalArgumentException.class,
+                () -> useCase.ejecutar(comando, "cajero@pos.local"));
+
+        assertEquals(10, producto.getStockActual());
+        verify(ventaRepository, never()).save(any());
+    }
+
+    @Test
+    @DisplayName("Un pago no efectivo no puede traer un monto recibido distinto")
+    void deberiaRechazarCambioEnPagoNoEfectivo() {
+        Producto producto = producto("100.00", "0.00", "0.00", 10);
+        productoDisponible(producto);
+        MetodoPago tarjeta = new MetodoPago("Tarjeta");
+        tarjeta.setMetodoPagoId(UUID.randomUUID());
+        when(metodoPagoRepository.findById(tarjeta.getMetodoPagoId()))
+                .thenReturn(Optional.of(tarjeta));
+
+        CrearVentaCommand comando = new CrearVentaCommand(null,
+                List.of(new CrearVentaCommand.Item(producto.getProductoId(), 1)),
+                List.of(new CrearVentaCommand.Pago(
+                        tarjeta.getMetodoPagoId(),
+                        new BigDecimal("100.00"),
+                        new BigDecimal("200.00"),
+                        "OP-1")));
+
+        assertThrows(IllegalArgumentException.class,
+                () -> useCase.ejecutar(comando, "cajero@pos.local"));
+
+        assertEquals(10, producto.getStockActual());
+        verify(ventaRepository, never()).save(any());
+    }
+
+    @Test
+    @DisplayName("En un pago no efectivo, un monto recibido igual al pago no genera cambio")
+    void deberiaAceptarMontoRecibidoIgualEnPagoNoEfectivo() {
+        Producto producto = producto("100.00", "0.00", "0.00", 10);
+        productoDisponible(producto);
+        MetodoPago tarjeta = new MetodoPago("Tarjeta");
+        tarjeta.setMetodoPagoId(UUID.randomUUID());
+        when(metodoPagoRepository.findById(tarjeta.getMetodoPagoId()))
+                .thenReturn(Optional.of(tarjeta));
+
+        CrearVentaCommand comando = new CrearVentaCommand(null,
+                List.of(new CrearVentaCommand.Item(producto.getProductoId(), 1)),
+                List.of(new CrearVentaCommand.Pago(
+                        tarjeta.getMetodoPagoId(),
+                        new BigDecimal("100.00"),
+                        new BigDecimal("100.00"),
+                        "OP-1")));
+
+        Venta venta = useCase.ejecutar(comando, "cajero@pos.local");
+
+        Pago pago = venta.getPagos().get(0);
+        assertNull(pago.getMontoRecibido());
+        assertEquals(new BigDecimal("0.00"), pago.getCambioEntregado());
     }
 
     @Test
@@ -249,7 +341,7 @@ class VentaUseCaseTest {
 
         CrearVentaCommand comando = new CrearVentaCommand(null,
                 List.of(new CrearVentaCommand.Item(producto.getProductoId(), 1)),
-                List.of(new CrearVentaCommand.Pago(metodoId, new BigDecimal("100.00"), null)));
+                List.of(new CrearVentaCommand.Pago(metodoId, new BigDecimal("100.00"), null, null)));
 
         assertThrows(MetodoPagoNoEncontradoException.class,
                 () -> useCase.ejecutar(comando, "cajero@pos.local"));
@@ -264,7 +356,7 @@ class VentaUseCaseTest {
 
         CrearVentaCommand comando = new CrearVentaCommand(clienteId,
                 List.of(new CrearVentaCommand.Item(producto.getProductoId(), 1)),
-                List.of(new CrearVentaCommand.Pago(efectivo.getMetodoPagoId(), new BigDecimal("100.00"), null)));
+                List.of(new CrearVentaCommand.Pago(efectivo.getMetodoPagoId(), new BigDecimal("100.00"), null, null)));
 
         assertThrows(ClienteNoEncontradoException.class,
                 () -> useCase.ejecutar(comando, "cajero@pos.local"));
@@ -282,7 +374,7 @@ class VentaUseCaseTest {
 
         CrearVentaCommand comando = new CrearVentaCommand(cliente.getClienteId(),
                 List.of(new CrearVentaCommand.Item(producto.getProductoId(), 1)),
-                List.of(new CrearVentaCommand.Pago(efectivo.getMetodoPagoId(), new BigDecimal("100.00"), null)));
+                List.of(new CrearVentaCommand.Pago(efectivo.getMetodoPagoId(), new BigDecimal("100.00"), null, null)));
 
         Venta venta = useCase.ejecutar(comando, "cajero@pos.local");
 
@@ -300,7 +392,7 @@ class VentaUseCaseTest {
                         new CrearVentaCommand.Item(producto.getProductoId(), 1),
                         new CrearVentaCommand.Item(producto.getProductoId(), 1)
                 ),
-                List.of(new CrearVentaCommand.Pago(efectivo.getMetodoPagoId(), new BigDecimal("200.00"), null)));
+                List.of(new CrearVentaCommand.Pago(efectivo.getMetodoPagoId(), new BigDecimal("200.00"), null, null)));
 
         assertThrows(IllegalArgumentException.class,
                 () -> useCase.ejecutar(comando, "cajero@pos.local"));

@@ -4,7 +4,41 @@ Cambios relevantes por versión y tag. El proyecto usa tags `v1.0.x-mvp` sobre `
 desarrolla en `Develop`.
 
 > **Estado actual:** `v1.0.3-mvp` (documentación) · **API:** `1.0.2`
-> **Esquema:** 13 tablas de negocio · **Migraciones:** 8 · **Pruebas:** 106
+> **Esquema:** 13 tablas de negocio · **Migraciones:** 9 · **Pruebas:** 116
+
+---
+
+## [No publicado] — Cambio de efectivo
+
+### Añadido
+
+- Cobro con cambio (vuelto) para pagos en efectivo:
+  - `montoRecibido` opcional en el request de venta;
+  - `cambioEntregado` calculado en el backend;
+  - `montoRecibido` y `cambioEntregado` en la respuesta de cada pago.
+- Migración `009-cambio-efectivo`:
+  - `pagos.monto_recibido` (`numeric(10,2)`, nullable);
+  - `pagos.cambio_entregado` (`numeric(10,2)`, default `0`, not null);
+  - check `ck_pagos_cambio` para cambios no negativos y consistentes.
+- `Pago.registrarPagoEfectivo(...)` y `Pago.registrarPagoSinCambio(...)`.
+- Pruebas `PagoTest` y casos de cambio en `VentaUseCaseTest`.
+- Documentación de flujos, relaciones entre clases, guía de modificación y detalle de las
+  9 migraciones en `README.md` y `docs/modelo-de-datos.md`.
+
+### Reglas
+
+- En efectivo: `cambioEntregado = montoRecibido − monto`.
+- Si falta `montoRecibido` en efectivo, se asume pago exacto y el cambio es `0`.
+- Efectivo insuficiente → `400`.
+- Tarjeta/transferencia no generan cambio; si envían `montoRecibido`, debe coincidir con
+  `monto` y se guarda como `NULL`.
+- La suma de pagos y el cierre de caja siguen usando `monto`, no `montoRecibido`.
+
+### Notas
+
+- No se implementaron devoluciones de mercancía ni notas de crédito.
+- Pruebas: **116**.
+- Esquema: **9 migraciones**.
 
 ---
 
