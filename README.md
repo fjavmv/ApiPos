@@ -292,7 +292,7 @@ flowchart LR
 En producción, el frontend se sirve con Nginx y este hace de proxy de `/api` hacia la API.
 La API y PostgreSQL quedan en la red interna de Docker, sin exponerse a Internet.
 El compose de producción y la guía de despliegue están en el README de **Web-Pos**
-(sección “Despliegue en Ubuntu 26 con Docker”); este repositorio aporta el `Dockerfile` de
+(sección “Despliegue con Docker para el frontend”); este repositorio aporta el `Dockerfile` de
 la API.
 
 ### Cómo agregar un endpoint (receta)
@@ -347,6 +347,201 @@ desde tu shell, IDE o Docker.
 - `server.port=8080` (se puede sobreescribir con `SERVER_PORT`).
 - `scalar.enabled=true`, `scalar.path=/scalar`, `scalar.url=/v3/api-docs`.
 - `management.endpoints.web.exposure.include=health`: solo se expone el health check.
+
+### Despliegue con Docker para API y PostgreSQL
+
+Esta sección despliega **solo la API y su base de datos**. La API queda publicada en el puerto
+**8086**; PostgreSQL queda en la red interna de Docker, sin puerto público. El frontend se
+despliega por separado en el proyecto **Web-Pos** (puerto **8087**) y consume esta API.
+
+```text
+Internet / Web-Pos :8087
+        │
+        ▼
+   API :8086 ──▶ PostgreSQL (red interna)
+```
+
+Archivos:
+
+| Archivo | Uso |
+|---|---|
+| `Dockerfile` | Build multi-stage y runtime JRE 25 |
+| `docker-compose.prod.yml` | API + PostgreSQL |
+| `deploy/env.example` | Variables de producción |
+| `.dockerignore` | Excluye `target`, `.git`, `.idea`, etc. |
+
+#### 1. Requisitos
+
+- Ubuntu 26.04 LTS o compatible.
+- Docker Engine y Docker Compose plugin.
+- 2 GB de RAM y 10 GB de disco recomendados.
+- Puerto **8086** disponible.
+
+Instalación de Docker:
+
+```bash
+sudo apt-get update
+sudo apt-get install -y ca-certificates curl gnupg
+
+sudo install -m 0755 -d /etc/apt/keyrings
+sudo curl -fsSL https://download.docker.com/linux/ubuntu/gpg \
+  -o /etc/apt/keyrings/docker.asc
+sudo chmod a+r /etc/apt/keyrings/docker.asc
+
+echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.asc] \
+https://download.docker.com/linux/ubuntu $(. /etc/os-release && echo "$VERSION_CODENAME") stable" \
+  | sudo tee /etc/apt/sources.list.d/docker.list > /dev/null
+
+sudo apt-get update
+sudo apt-get install -y docker-ce docker-ce-cli containerd.io \
+  docker-buildx-plugin docker-compose-plugin
+
+sudo usermod -aG docker "$USER"
+```
+
+Cerrá y volvé a abrir la sesión SSH. Verificá:
+
+```bash
+docker --version
+docker compose version
+```
+
+#### 2. Copiar el proyecto
+
+```bash
+sudo mkdir -p /opt/pos
+sudo chown "$USER:$USER" /opt/pos
+cd /opt/pos
+git clone <url-del-repo-api> ApiPOs
+cd ApiPOs
+```
+
+#### 3. Configurar variables
+
+```bash
+cp deploy/env.example deploy/.env
+nano deploy/.env
+```
+
+```dotenv
+POSTGRES_PASSWORD=una-password-larga
+JWT_SECRET=una-clave-de-al-menos-32-bytes
+JWT_EXPIRATION_MINUTES=480
+ADMIN_NOMBRE=Administrador
+ADMIN_EMAIL=admin@tudominio.com
+ADMIN_PASSWORD=una-password-de-admin-larga
+API_PORT=8086
+```
+
+Generá secretos:
+
+```bash
+openssl rand -base64 48
+```
+
+> `deploy/.env` está ignorado por Git. No lo subas.
+> El admin se crea en el primer arranque. Cambiar `ADMIN_PASSWORD` después no actualiza un
+> usuario existente.
+
+#### 4. Construir y levantar
+
+```bash
+cd /opt/pos/ApiPOs
+docker compose -f docker-compose.prod.yml --env-file deploy/.env up -d --build
+```
+
+Verificá:
+
+```bash
+docker compose -f docker-compose.prod.yml --env-file deploy/.env ps
+curl http://localhost:8086/actuator/health
+```
+
+Esperado: `{"status":"UP"}` y contenedores `healthy`.
+
+Login:
+
+```bash
+curl -X POST http://localhost:8086/api/auth/login \
+  -H "Content-Type: application/json" \
+  -d '{"email":"admin@tudominio.com","password":"TU_PASSWORD_ADMIN"}'
+```
+
+La API expone Swagger/Scalar en:
+
+```text
+http://TU_IP:8086/scalar
+```
+
+#### 5. Datos de ejemplo (opcional)
+
+```bash
+cd /opt/pos/ApiPOs
+docker compose -f docker-compose.prod.yml --env-file deploy/.env \
+  exec -T postgres psql -U postgres -d pos_db -v ON_ERROR_STOP=1 \
+  < scripts/seed-datos-prueba.sql
+```
+
+#### 6. Logs y operación
+
+```bash
+cd /opt/pos/ApiPOs
+COMPOSE="docker compose -f docker-compose.prod.yml --env-file deploy/.env"
+
+$COMPOSE logs -f api postgres
+$COMPOSE restart api
+$COMPOSE down          # detener sin borrar datos
+$COMPOSE down -v       # borrar también la base (destructivo)
+```
+
+#### 7. Actualizar
+
+```bash
+cd /opt/pos/ApiPOs
+git pull
+docker compose -f docker-compose.prod.yml --env-file deploy/.env up -d --build
+```
+
+Liquibase aplica las migraciones nuevas al reiniciar la API.
+
+#### 8. Backup y restauración
+
+```bash
+mkdir -p /opt/pos/backups
+cd /opt/pos/ApiPOs
+docker compose -f docker-compose.prod.yml --env-file deploy/.env \
+  exec -T postgres pg_dump -U postgres pos_db \
+  | gzip > /opt/pos/backups/pos-api-$(date +%F-%H%M).sql.gz
+```
+
+```bash
+gunzip -c /opt/pos/backups/pos-api-2026-12-02-1200.sql.gz \
+  | docker compose -f docker-compose.prod.yml --env-file deploy/.env \
+    exec -T postgres psql -U postgres -d pos_db
+```
+
+#### 9. Seguridad y red
+
+- La base de datos **no** se publica en el host.
+- La API se publica en `8086` para que el frontend la consuma.
+- Si el frontend está en otro servidor, permití `8086` solo desde la IP privada del frontend.
+- No expongas `8086` abiertamente a Internet; el frontend debe ir por HTTPS y la API por red
+  privada.
+- Cambiá todas las contraseñas por defecto y mantené Docker actualizado.
+
+#### 10. Problemas comunes
+
+| Síntoma | Causa | Solución |
+|---|---|---|
+| `api` reiniciando | DB no lista o password mal | `logs api` y `POSTGRES_PASSWORD` |
+| `JWT_SECRET` inválido | Menos de 32 bytes | Generar con `openssl rand -base64 48` |
+| `port 8086 already in use` | Otro proceso usa el puerto | Cambiar `API_PORT` o liberar el puerto |
+| `Liquibase checksum` | Changeset editado | Crear un changeset nuevo |
+| El frontend no conecta | API no accesible desde el contenedor web | Revisar `API_UPSTREAM` y firewall |
+| El admin no cambia de password | El usuario ya existía | Actualizarlo por API/DB |
+
+> El `docker-compose.yaml` de la raíz es solo para desarrollo local de PostgreSQL en `5433`.
+> Para producción se usa `docker-compose.prod.yml`.
 
 ---
 
