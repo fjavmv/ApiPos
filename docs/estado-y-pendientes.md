@@ -1,7 +1,7 @@
 # Estado del proyecto y pendientes
 
 > **Versión analizada:** `v1.0.3-mvp` (API `1.0.2`)
-> **Fecha:** 2026-12-02
+> **Fecha:** 2026-12-03
 > **Alcance:** backend del POS (API REST)
 
 ---
@@ -18,12 +18,12 @@ venta con pagos mixtos, anulación auditada y reportes.
 - Operaciones críticas transaccionales: venta, anulación y movimientos de stock.
 - Seguridad JWT con roles y contraseñas BCrypt.
 - Esquema versionado con Liquibase y validado con `ddl-auto=validate`.
-- 106 pruebas automatizadas y documentación para dev junior.
+- 116 pruebas automatizadas y documentación para dev junior.
 - Documentación interactiva con Scalar y health check.
 
 **Brechas principales**
 
-- No hay devolución/reembolso de pagos ni notas de crédito.
+- No hay devolución de mercancía/reembolso de pagos ni notas de crédito. El cambio de efectivo del cobro sí está implementado.
 - Los métodos de pago están precargados y no tienen CRUD.
 - Una sola caja física y una sola sucursal.
 - No hay CI/CD, pruebas HTTP automatizadas ni observabilidad de producción.
@@ -44,11 +44,11 @@ observabilidad.
 | Clientes | ✅ Completo | CRUD, documento único, búsqueda | Historial de compras por cliente en la API |
 | Seguridad | ✅ Completo | JWT HS256, BCrypt, roles `Administrador` y `Cajero`, bootstrap de admin | Refresh tokens, revocación, política de contraseñas, rate limiting |
 | Caja | ✅ Completo | Apertura/cierre, un solo turno abierto, arqueo de efectivo | Múltiples cajas, movimientos de caja (ingresos/egresos), auditoría de billetes |
-| Ventas | ✅ Completo | Ticket, detalle, pagos mixtos, impuestos, descuentos, stock y Kardex | Devoluciones, notas de crédito, venta pendiente, reservas |
+| Ventas | ✅ Completo | Ticket, detalle, pagos mixtos, impuestos, descuentos, cambio de efectivo, stock y Kardex | Devoluciones de mercancía, notas de crédito, venta pendiente, reservas |
 | Anulación | ✅ Completo | Solo admin, turno abierto, motivo, auditoría, reposición de stock | Reintegro automático de pagos |
 | Reportes | 🟡 Parcial | Resumen, medios de pago, más vendidos, stock bajo, cierre de turno, ventas por día | Exportación CSV/PDF, ventas por cliente/cajero, ganancia, anulaciones |
 | Documentación | ✅ Completo | README, guía de datos, changelog, Scalar, Javadoc, guía de pruebas manuales y propuesta de frontend | Guía de despliegue y runbook de producción |
-| Pruebas | 🟡 Parcial | 106 pruebas unitarias y de contexto | Pruebas HTTP de integración, Testcontainers, carga y concurrencia |
+| Pruebas | 🟡 Parcial | 116 pruebas unitarias y de contexto | Pruebas HTTP de integración, Testcontainers, carga y concurrencia |
 | Despliegue | 🟡 Parcial | Jar ejecutable, Docker Compose para PostgreSQL, health check | Dockerfile de la app, CI/CD, backups, métricas, logs estructurados |
 
 Leyenda: ✅ completo para el MVP · 🟡 parcial · ❌ pendiente.
@@ -57,14 +57,16 @@ Leyenda: ✅ completo para el MVP · 🟡 parcial · ❌ pendiente.
 
 ## 3. Calidad y verificación actual
 
-- `./mvnw test` → **106 pruebas, 0 fallos**.
+- `./mvnw test` → **116 pruebas, 0 fallos**.
 - `ApiApplicationTests` carga el contexto real, aplica Liquibase y valida el esquema.
 - Verificación manual documentada para:
   - Catálogo, inventario, clientes y seguridad.
   - Venta con pagos mixtos y descuento de stock.
+  - Venta en efectivo con `montoRecibido` y `cambioEntregado` persistidos.
+  - Rechazo de efectivo insuficiente y de cambio en pagos no efectivos.
   - Reportes y cierre de caja.
   - Anulación: permisos, stock, Kardex, doble anulación y turno cerrado.
-- Arranque desde una base vacía con las **8 migraciones** y `ddl-auto=validate`.
+- Arranque desde una base vacía con las **9 migraciones** y `ddl-auto=validate`.
 - Empaquetado y ejecución con `java -jar` verificados.
 
 **Brechas de calidad**
