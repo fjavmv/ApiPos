@@ -35,6 +35,9 @@ public record VentaCreateRequest(
             @DecimalMin(value = "0.01", message = "El monto del pago debe ser mayor a cero.")
             @Digits(integer = 8, fraction = 2, message = "El monto admite hasta 8 enteros y 2 decimales.")
             BigDecimal monto,
+            @DecimalMin(value = "0.00", message = "El monto recibido no puede ser negativo.")
+            @Digits(integer = 8, fraction = 2, message = "El monto recibido admite hasta 8 enteros y 2 decimales.")
+            BigDecimal montoRecibido,
             @Size(max = 100, message = "La referencia admite hasta 100 caracteres.")
             String referencia
     ) {

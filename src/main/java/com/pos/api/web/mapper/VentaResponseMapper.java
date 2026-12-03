@@ -95,6 +95,8 @@ public class VentaResponseMapper {
                 domain.getMetodoPagoId(),
                 domain.getMetodoPagoNombre(),
                 domain.getMonto(),
+                domain.getMontoRecibido(),
+                domain.getCambioEntregado(),
                 domain.getReferencia()
         );
     }

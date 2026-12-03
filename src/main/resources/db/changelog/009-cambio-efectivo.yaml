@@ -1,0 +1,34 @@
+databaseChangeLog:
+  - changeSet:
+      id: 009-cambio-efectivo
+      author: javier
+      comment: >
+        Registra el efectivo recibido y el cambio entregado en pagos.
+        En pagos no efectivos, monto_recibido queda nulo y cambio_entregado en cero.
+      changes:
+        - addColumn:
+            tableName: pagos
+            columns:
+              - column: { name: monto_recibido, type: "numeric(10,2)" }
+              - column:
+                  name: cambio_entregado
+                  type: "numeric(10,2)"
+                  defaultValueNumeric: 0
+                  constraints:
+                    nullable: false
+
+        - sql:
+            comment: El cambio debe ser cero si no hay efectivo recibido y coincidir con la diferencia en efectivo.
+            sql: >
+              ALTER TABLE pagos ADD CONSTRAINT ck_pagos_cambio CHECK (
+                cambio_entregado >= 0
+                AND (
+                  (monto_recibido IS NULL AND cambio_entregado = 0)
+                  OR (
+                    monto_recibido IS NOT NULL
+                    AND monto_recibido >= monto
+                    AND cambio_entregado = monto_recibido - monto
+                  )
+                )
+              )
+            rollback: ALTER TABLE pagos DROP CONSTRAINT ck_pagos_cambio

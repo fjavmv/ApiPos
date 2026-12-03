@@ -7,6 +7,7 @@ import com.pos.api.domain.model.Venta;
 import com.pos.api.infrastructure.persistence.entity.*;
 import org.springframework.stereotype.Component;
 
+import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.util.UUID;
 
@@ -138,6 +139,8 @@ public class VentaMapper {
             domain.setMetodoPagoNombre(entity.getMetodoPago().getNombre());
         }
         domain.setMonto(entity.getMonto());
+        domain.setMontoRecibido(entity.getMontoRecibido());
+        domain.setCambioEntregado(entity.getCambioEntregado());
         domain.setReferencia(entity.getReferencia());
         domain.setFechaAlta(entity.getFechaAlta());
         domain.setUltimaActualizacion(entity.getUltimaActualizacion());
@@ -160,6 +163,10 @@ public class VentaMapper {
         entity.setPagoId(domain.getPagoId());
         entity.setMetodoPago(referenciaMetodoPago(domain.getMetodoPagoId()));
         entity.setMonto(domain.getMonto());
+        entity.setMontoRecibido(domain.getMontoRecibido());
+        entity.setCambioEntregado(domain.getCambioEntregado() == null
+                ? BigDecimal.ZERO
+                : domain.getCambioEntregado());
         entity.setReferencia(domain.getReferencia());
         return entity;
     }
