@@ -21,7 +21,10 @@ public class VentaRequestMapper {
                         .toList(),
                 request.pagos().stream()
                         .map(pago -> new CrearVentaCommand.Pago(
-                                pago.metodoPagoId(), pago.monto(), pago.referencia()))
+                                pago.metodoPagoId(),
+                                pago.monto(),
+                                pago.montoRecibido(),
+                                pago.referencia()))
                         .toList()
         );
     }

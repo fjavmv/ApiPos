@@ -123,7 +123,19 @@ public class CrearVentaUseCase {
                 throw new IllegalArgumentException(
                         "El método de pago está inactivo: " + metodo.getNombre());
             }
-            sumaPagos = sumaPagos.add(escala(pago.monto()));
+            BigDecimal montoPago = escala(pago.monto());
+            if (esEfectivo(metodo)) {
+                if (pago.montoRecibido() != null
+                        && escala(pago.montoRecibido()).compareTo(montoPago) < 0) {
+                    throw new IllegalArgumentException(
+                            "El monto recibido no puede ser menor al monto del pago.");
+                }
+            } else if (pago.montoRecibido() != null
+                    && escala(pago.montoRecibido()).compareTo(montoPago) != 0) {
+                throw new IllegalArgumentException(
+                        "Solo el efectivo puede generar cambio.");
+            }
+            sumaPagos = sumaPagos.add(montoPago);
         }
         if (escala(sumaPagos).compareTo(total) != 0) {
             throw new IllegalArgumentException(
@@ -192,6 +204,11 @@ public class CrearVentaUseCase {
             domain.setMetodoPagoNombre(metodos.get(pago.metodoPagoId()).getNombre());
             domain.setMonto(escala(pago.monto()));
             domain.setReferencia(limpiar(pago.referencia()));
+            if (esEfectivo(metodos.get(pago.metodoPagoId()))) {
+                domain.registrarPagoEfectivo(pago.montoRecibido());
+            } else {
+                domain.registrarPagoSinCambio(pago.referencia());
+            }
             venta.agregarPago(domain);
         }
         return venta;
@@ -234,7 +251,14 @@ public class CrearVentaUseCase {
             if (pago.monto() == null || pago.monto().signum() <= 0) {
                 throw new IllegalArgumentException("El monto del pago debe ser mayor a cero.");
             }
+            if (pago.montoRecibido() != null && pago.montoRecibido().signum() < 0) {
+                throw new IllegalArgumentException("El monto recibido no puede ser negativo.");
+            }
         }
+    }
+
+    private boolean esEfectivo(MetodoPago metodo) {
+        return "Efectivo".equalsIgnoreCase(metodo.getNombre());
     }
 
     private BigDecimal porcentaje(BigDecimal valor) {

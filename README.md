@@ -4,7 +4,7 @@ API REST para gestionar un punto de venta (POS): catálogo, inventario, clientes
 ventas con pagos mixtos y reportes. Está pensada para que el backend sea fácil de entender,
 probar y extender.
 
-> **Estado:** MVP `v1.0.3-mvp` (API `1.0.2`). Esquema completo de 13 tablas de negocio y 8 migraciones de Liquibase.
+> **Estado:** MVP `v1.0.3-mvp` (API `1.0.2`) + cambio de efectivo. Esquema completo de 13 tablas de negocio y 9 migraciones de Liquibase.
 >
 > Historial de versiones: [`CHANGELOG.md`](CHANGELOG.md) ·
 > Estado y pendientes: [`docs/estado-y-pendientes.md`](docs/estado-y-pendientes.md) ·
@@ -57,12 +57,12 @@ comparando el efectivo contado contra el esperado.
 | Clientes | CRUD de clientes con documento único |
 | Seguridad | Usuarios, roles, login JWT y autorización por rol |
 | Caja | Apertura y cierre de turnos, arqueo de efectivo |
-| Ventas | Ticket con detalle, pagos mixtos, impuestos, descuentos y anulación auditada |
+| Ventas | Ticket con detalle, pagos mixtos, impuestos, descuentos, cambio de efectivo y anulación auditada |
 | Reportes | Resumen de ventas, medios de pago, más vendidos, stock bajo, cierre y ventas por día |
 
 ### Lo que este MVP **no** hace (todavía)
 
-- No procesa devoluciones ni notas de crédito. La anulación solo cambia el estado, repone stock y deja auditoría; el reintegro del pago se gestiona fuera del sistema.
+- No procesa devoluciones de mercancía ni notas de crédito. La anulación solo cambia el estado, repone stock y deja auditoría; el reintegro del pago se gestiona fuera del sistema. **Sí** calcula y registra el cambio (vuelto) de los pagos en efectivo.
 - No tiene CRUD de métodos de pago (vienen precargados).
 - No exporta reportes a CSV/PDF.
 - No maneja múltiples sucursales ni múltiples cajas físicas.
@@ -222,7 +222,7 @@ de interfaces (puertos) y la infraestructura las implementa.
 | Clientes | `Cliente` | CRUD | `IClienteRepositoryPort` | `ClienteController` |
 | Seguridad | `Usuario`, `Rol` | Login, CRUD, hashing | `IUsuarioRepositoryPort`, `IRolRepositoryPort`, `IPasswordHasherPort` | `AuthController`, `UsuarioController`, `RolController` |
 | Caja | `TurnoCaja` | Abrir, cerrar y consultar turnos | `ITurnoCajaRepositoryPort` | `TurnoCajaController` |
-| Ventas | `Venta`, `DetalleVenta`, `Pago` | Crear, consultar y anular | `IVentaRepositoryPort`, `IPagoRepositoryPort` | `VentaController` |
+| Ventas | `Venta`, `DetalleVenta`, `Pago` | Crear, consultar, anular y calcular cambio | `IVentaRepositoryPort`, `IPagoRepositoryPort` | `VentaController` |
 | Reportes | `ResumenVentas`, `CierreTurno`, … | Consultas agregadas | `IReporteRepositoryPort` | `ReporteController` |
 
 ### ¿Dónde está cada cosa?
@@ -251,12 +251,175 @@ de interfaces (puertos) y la infraestructura las implementa.
    - Bloquea los productos con lock pesimista.
    - Calcula descuentos, impuestos y total en el servidor.
    - Valida que los pagos sumen exactamente el total.
+   - Calcula el cambio de los pagos en efectivo.
    - Descuenta stock.
    - Guarda la venta, sus detalles y pagos.
    - Registra una salida en el Kardex por cada producto.
 4. **`VentaRepositoryAdapter`** persiste mediante JPA.
 5. **`VentaResponseMapper`** arma la respuesta JSON.
 6. Si algo falla, la transacción hace **rollback** y no se guarda nada.
+
+### Mapa de clases y dependencias
+
+Todas las funcionalidades siguen el mismo camino. Si respetas esta dirección, el dominio
+sigue aislado y los cambios quedan localizados:
+
+```mermaid
+flowchart LR
+  HTTP["HTTP JSON"] --> C["Controller"]
+  C --> RQ["Request DTO"]
+  C --> RM["Request Mapper"]
+  RM --> CMD["Command (opcional)"]
+  C --> UC["Use Case"]
+  CMD --> UC
+  UC --> DOM["Modelo de dominio"]
+  UC --> PORT["Puerto (interfaz)"]
+  PORT -. implementa .-> ADP["Adapter JPA"]
+  ADP --> ENT["Entity JPA"]
+  ENT --> DB[("PostgreSQL")]
+  UC --> RESP["Response Mapper"]
+  RESP --> RD["Response DTO"]
+  RD --> HTTP
+```
+
+Reglas de dependencia:
+
+- `web` puede depender de `application` y `domain`, nunca de `infrastructure`.
+- `application` depende de `domain` (modelos y puertos), no de JPA.
+- `infrastructure` implementa los puertos y es la única capa que conoce Hibernate/JPA.
+- `domain` no importa Spring, JPA, HTTP ni DTOs.
+
+#### Clases por módulo
+
+| Módulo | Controller | DTO de entrada | Comando | Caso de uso | Puerto | Adaptador | Entidad | DTO de salida |
+|---|---|---|---|---|---|---|---|---|
+| Catálogo | `ProductoController`, `CategoriaController`, `MarcaController`, `ProveedorController` | `ProductoCreateRequest` / `UpdateRequest`, etc. | No aplica | `CrearProductoUseCase`, `ActualizarProductoUseCase`, `EliminarProductoUseCase`, `ConsultarProductosUseCase`, etc. | `IProductoDomainRepositoryPort`, `ICategoriaRepositoryPort`, `IMarcaRepositoryPort`, `IProveedorRepositoryPort` | `ProductoRepositoryAdapter`, `CategoriaRepositoryAdapter`, `MarcaRepositoryAdapter`, `ProveedorRepositoryAdapter` | `ProductoEntity`, `CategoriaEntity`, `MarcaEntity`, `ProveedorEntity` | `ProductoResponse`, `CategoriaResponse`, `MarcaResponse`, `ProveedorResponse` |
+| Inventario | `MovimientoStockController` | `MovimientoStockCreateRequest` | No aplica | `RegistrarMovimientoStockUseCase`, `ConsultarMovimientosStockUseCase` | `IMovimientoStockRepositoryPort` | `MovimientoStockRepositoryAdapter` | `MovimientoStockEntity` | `MovimientoStockResponse` |
+| Clientes | `ClienteController` | `ClienteCreateRequest` / `UpdateRequest` | No aplica | `CrearClienteUseCase`, `ActualizarClienteUseCase`, `EliminarClienteUseCase`, `ConsultarClientesUseCase` | `IClienteRepositoryPort` | `ClienteRepositoryAdapter` | `ClienteEntity` | `ClienteResponse` |
+| Seguridad | `AuthController`, `UsuarioController`, `RolController` | `LoginRequest`, `UsuarioCreateRequest`, `RolCreateRequest`, etc. | No aplica | `CrearUsuarioUseCase`, `ActualizarUsuarioUseCase`, `EliminarUsuarioUseCase`, `ConsultarUsuariosUseCase`, `CrearRolUseCase`, etc. | `IUsuarioRepositoryPort`, `IRolRepositoryPort`, `IPasswordHasherPort` | `UsuarioRepositoryAdapter`, `RolRepositoryAdapter`, `BCryptPasswordHasher` | `UsuarioEntity`, `RolEntity` | `LoginResponse`, `UsuarioResponse`, `RolResponse` |
+| Caja | `TurnoCajaController` | `TurnoCajaAbrirRequest`, `TurnoCajaCerrarRequest` | No aplica | `AbrirTurnoCajaUseCase`, `CerrarTurnoCajaUseCase`, `ConsultarTurnosCajaUseCase` | `ITurnoCajaRepositoryPort` | `TurnoCajaRepositoryAdapter` | `TurnoCajaEntity` | `TurnoCajaResponse` |
+| Ventas | `VentaController` | `VentaCreateRequest`, `AnularVentaRequest` | `CrearVentaCommand` | `CrearVentaUseCase`, `ConsultarVentasUseCase`, `AnularVentaUseCase` | `IVentaRepositoryPort`, `IPagoRepositoryPort`, `IMetodoPagoRepositoryPort` | `VentaRepositoryAdapter`, `PagoRepositoryAdapter`, `MetodoPagoRepositoryAdapter` | `VentaEntity`, `DetalleVentaEntity`, `PagoEntity`, `MetodoPagoEntity` | `VentaResponse`, `VentaResumenResponse`, `PagoResponse`, `DetalleVentaResponse` |
+| Reportes | `ReporteController` | — | No aplica | `ConsultarReportesUseCase` | `IReporteRepositoryPort` | `ReporteRepositoryAdapter` | Consultas JPQL sobre entidades | `ResumenVentasResponse`, `ResumenVentasPorMetodoPagoResponse`, `ProductoMasVendidoResponse`, `ProductoStockBajoResponse`, `CierreTurnoResponse`, `VentaPorDiaResponse` |
+
+> Los mappers de salida (`VentaResponseMapper`, `ProductoResponseMapper`, etc.) viven en
+> `web/mapper`; los mappers de persistencia (`VentaMapper`, `ProductoMapper`, etc.) viven en
+> `infrastructure/persistence/mappers`. No los mezcles: uno traduce DTO ↔ dominio y el otro
+> dominio ↔ entidad JPA.
+
+#### Cadena exacta de una venta
+
+```text
+POST /api/ventas
+  VentaController.create(VentaCreateRequest, Authentication)
+    VentaRequestMapper.toCommand(...)                  → CrearVentaCommand
+      CrearVentaUseCase.ejecutar(command, email)        @Transactional
+        IUsuarioRepositoryPort.findByEmail(...)         → Usuario
+        ITurnoCajaRepositoryPort.findAbierto()          → TurnoCaja
+        IClienteRepositoryPort.findById(...)            → Cliente (opcional)
+        IProductoDomainRepositoryPort
+            .findByProductoIdParaActualizar(...)        → Producto con lock
+        new DetalleVenta() + new Pago()                 → modelo de dominio
+        Pago.registrarPagoEfectivo(...)                 → calcula cambio
+        Venta.validarPagos()                            → suma == total
+        IVentaRepositoryPort.save(venta)                → VentaRepositoryAdapter
+            VentaMapper.toEntity(...)                   → VentaEntity + PagoEntity
+        IMovimientoStockRepositoryPort.save(...)        → Kardex SALIDA
+    VentaResponseMapper.toResponse(venta)               → VentaResponse
+```
+
+### Flujos clave paso a paso
+
+#### 1. Login y autorización
+
+1. `AuthController` recibe `LoginRequest`.
+2. Spring Security delega en `UsuarioDetailsService` + `BCryptPasswordEncoder`.
+3. `JwtService` firma un token HS256 con `sub` (email) y `roles`.
+4. `SecurityConfig` valida el token en cada request y aplica las reglas por ruta.
+5. Los controllers obtienen el email con `Authentication.getName()`; **nunca** confían en un
+   usuario enviado en el body.
+
+#### 2. Registrar una venta
+
+1. `VentaController` valida el DTO con Jakarta Validation.
+2. `VentaRequestMapper` arma `CrearVentaCommand` (items + pagos).
+3. `CrearVentaUseCase` abre una transacción y valida usuario, turno abierto y cliente.
+4. Bloquea cada producto con lock pesimista y rechaza productos repetidos o inactivos.
+5. Calcula base, descuento, impuesto y total **en el servidor**.
+6. Procesa los pagos:
+   - busca y valida cada `MetodoPago`;
+   - efectivo → `Pago.registrarPagoEfectivo(montoRecibido)`;
+   - tarjeta/transferencia → `Pago.registrarPagoSinCambio(referencia)`;
+   - valida que `Σ monto` sea exactamente el total.
+7. Descuenta stock, guarda la venta con detalles y pagos.
+8. Registra un `MovimientoStock` de tipo `SALIDA` por producto.
+9. Si cualquier paso falla, rollback completo.
+10. `VentaResponseMapper` devuelve la venta con `montoRecibido` y `cambioEntregado`.
+
+#### 3. Cobro en efectivo y cálculo del cambio
+
+El cliente **nunca** envía `cambioEntregado`; solo puede enviar `montoRecibido`.
+
+```text
+montoRecibido  = efectivo entregado por el cliente (opcional)
+monto          = importe aplicado a la venta (obligatorio)
+cambioEntregado = montoRecibido - monto
+```
+
+Reglas exactas:
+
+| Caso | Comportamiento |
+|---|---|
+| Efectivo sin `montoRecibido` | Se asume pago exacto: `montoRecibido = monto`, cambio `0.00` |
+| Efectivo con `montoRecibido = monto` | Cambio `0.00` |
+| Efectivo con `montoRecibido > monto` | Cambio = diferencia |
+| Efectivo con `montoRecibido < monto` | `400`: “El monto recibido no puede ser menor al monto del pago.” |
+| Tarjeta/transferencia sin `montoRecibido` | Cambio `0.00`, `montoRecibido = null` |
+| Tarjeta/transferencia con `montoRecibido = monto` | Se acepta, pero se guarda `montoRecibido = null` y cambio `0.00` |
+| Tarjeta/transferencia con `montoRecibido ≠ monto` | `400`: “Solo el efectivo puede generar cambio.” |
+
+> La suma de pagos se valida con `monto`, **no** con `montoRecibido`. El cambio no altera el
+> total de la venta ni el efectivo esperado del turno: el cierre de caja sigue sumando
+> `pagos.monto` de los pagos en efectivo.
+
+#### 4. Anular una venta
+
+1. `VentaController` recibe `AnularVentaRequest` y el usuario autenticado.
+2. `AnularVentaUseCase` valida rol `Administrador`, venta `Completada` y turno abierto.
+3. Marca la venta como `Anulada` con fecha, usuario y motivo.
+4. Repone stock producto por producto y registra `ENTRADA` en el Kardex.
+5. Conserva detalles y pagos originales; reportes y cierre excluyen la venta anulada.
+
+#### 5. Abrir y cerrar caja
+
+1. `AbrirTurnoCajaUseCase` valida que no exista otro turno abierto y crea el turno con el
+   usuario del token.
+2. `CerrarTurnoCajaUseCase` valida autoría o rol `Administrador`.
+3. Calcula `montoFinalSistema = montoInicial + Σ pagos.monto en efectivo` de ventas
+   `Completada`.
+4. Guarda `montoFinalReal`, `diferencia` y estado `Cerrado`.
+
+#### 6. Movimiento de stock
+
+1. `MovimientoStockController` recibe `MovimientoStockCreateRequest`.
+2. `RegistrarMovimientoStockUseCase` bloquea el producto.
+3. `ENTRADA` suma, `SALIDA` resta validando stock y `AJUSTE` fija el valor.
+4. Guarda el movimiento inmutable en el Kardex.
+
+### Guía rápida: ¿dónde modifico si quiero cambiar…?
+
+| Quiero cambiar… | Archivos que debo tocar |
+|---|---|
+| Una regla de negocio (pagos, stock, caja) | `domain/model/*` y/o `application/usecase/*` |
+| El cálculo del cambio de efectivo | `domain/model/Pago.java` + `CrearVentaUseCase` |
+| El contrato JSON de una venta | `web/dto/VentaCreateRequest.java`, `web/dto/PagoResponse.java`, `web/mapper/VentaRequestMapper.java`, `web/mapper/VentaResponseMapper.java` |
+| La persistencia de un campo | `infrastructure/persistence/entity/*Entity.java` + `infrastructure/persistence/mappers/*Mapper.java` |
+| El esquema de la base | nuevo changeset en `db/changelog/` + `db.changelog-master.yaml` |
+| Un endpoint existente | `web/controller/*Controller.java` + su caso de uso |
+| Un nuevo endpoint | modelo → puerto → adaptador → caso de uso → DTO → mapper → controller → prueba |
+| Permisos de una ruta | `infrastructure/security/SecurityConfig.java` |
+| Un reporte | `domain/port/IReporteRepositoryPort.java` + `ReporteRepositoryAdapter` + `ConsultarReportesUseCase` + `ReporteResponseMapper` |
+| Seguridad, JWT o bootstrap | `infrastructure/security/*` |
+| Documentación OpenAPI/Scalar | `infrastructure/config/OpenApiConfig.java` |
 
 ### Transacciones y concurrencia
 
@@ -588,6 +751,8 @@ erDiagram
 |---|---|
 | `ENTRADA` suma stock, `SALIDA` resta y exige stock suficiente, `AJUSTE` fija el stock | `MovimientoStock` / `RegistrarMovimientoStockUseCase` |
 | Los pagos deben sumar exactamente el total de la venta | `CrearVentaUseCase` |
+| En efectivo, `cambioEntregado = montoRecibido − monto`; si falta `montoRecibido` se asume pago exacto | `Pago.registrarPagoEfectivo` + `CrearVentaUseCase` |
+| Tarjeta y transferencia no generan cambio | `Pago.registrarPagoSinCambio` + `CrearVentaUseCase` |
 | El total se calcula en el servidor, nunca se confía en el precio del cliente | `CrearVentaUseCase` |
 | Solo puede existir un turno de caja abierto | Índice único parcial + `AbrirTurnoCajaUseCase` |
 | Solo el autor del turno o un `Administrador` pueden cerrarlo | `CerrarTurnoCajaUseCase` |
@@ -610,6 +775,49 @@ total      = Σ subtotal + Σ impuesto
 `ventas.subtotal` guarda la suma de las bases (antes de descuento), `total_descuentos` la
 suma de descuentos, `total_impuestos` la suma de impuestos y `total` el monto final.
 Cada `detalle_ventas.subtotal` guarda el neto de descuento **sin** impuesto.
+
+### Cálculo de los pagos y del cambio
+
+```
+monto          = importe aplicado a la venta
+Σ monto        = ventas.total          (validación obligatoria)
+montoRecibido  = efectivo entregado     (solo efectivo; opcional)
+cambioEntregado = montoRecibido − monto (solo efectivo; nunca negativo)
+```
+
+- `pagos.monto` es lo que cuenta para el total y para el cierre de caja.
+- `pagos.monto_recibido` es informativo: cuánto entregó el cliente.
+- `pagos.cambio_entregado` lo calcula el backend; el cliente no lo envía.
+- Los pagos que no son efectivo guardan `monto_recibido = NULL` y `cambio_entregado = 0`.
+
+### Migraciones de Liquibase
+
+El esquema se versiona **solo** con Liquibase. Los changesets están en
+`src/main/resources/db/changelog/` y se incluyen en `db.changelog-master.yaml`.
+
+| Changeset | Qué hace |
+|---|---|
+| `001-create-initial-schema.yaml` | Crea `categorias`, `marcas`, `proveedores`, `productos` y sus FKs |
+| `002-align-schema.yaml` | Defaults de `esta_activo`, stock y `mostrar_en_pos`; unique de documento fiscal; índices de productos |
+| `003-create-movimientos-stock.yaml` | Crea `movimientos_stock`, FK a productos e índices |
+| `004-create-roles-usuarios.yaml` | Crea `roles`, `usuarios`, FK de rol y FK de `movimientos_stock.usuario_id` |
+| `005-create-clientes.yaml` | Crea `clientes` e índice por nombre |
+| `006-create-turnos-caja.yaml` | Crea `turnos_caja`, FKs, checks, índices y unique parcial de turno abierto |
+| `007-create-ventas.yaml` | Secuencia de tickets, `metodos_pago`, `ventas`, `detalle_ventas`, `pagos`, FKs, índices, checks y métodos de pago iniciales |
+| `008-anulacion-ventas.yaml` | Columnas de auditoría de anulación en `ventas`, FK a usuarios, índice y check |
+| `009-cambio-efectivo.yaml` | Agrega `pagos.monto_recibido` y `pagos.cambio_entregado` con el check `ck_pagos_cambio` |
+
+Reglas para migrar:
+
+1. Nunca edites un changeset ya aplicado: Liquibase guarda checksums y fallará al arrancar.
+2. Crea un archivo nuevo `010-descripcion-corta.yaml` con un `id` único.
+3. Agrégalo al final de `db.changelog-master.yaml`.
+4. Arranca la API para que se aplique (o reinicia el contenedor).
+5. Actualiza la entidad JPA, el mapper de persistencia y, si aplica, los DTOs.
+6. Actualiza `docs/modelo-de-datos.md` y este README.
+7. Si necesitas revertir, crea otro changeset que deshaga el cambio; no borres el original.
+
+El detalle columna por columna está en [`docs/modelo-de-datos.md`](docs/modelo-de-datos.md).
 
 ---
 
@@ -755,13 +963,15 @@ curl -X POST http://localhost:8080/api/ventas \
       {"productoId": "<BEB-002_ID>", "cantidad": 1}
     ],
     "pagos": [
-      {"metodoPagoId": "<EFECTIVO_ID>", "monto": 3500.00},
+      {"metodoPagoId": "<EFECTIVO_ID>", "monto": 3500.00, "montoRecibido": 4000.00},
       {"metodoPagoId": "<TARJETA_ID>", "monto": 3500.00, "referencia": "REF-1"}
     ]
   }'
 ```
 
 La respuesta incluye `numeroTicket` (por ejemplo `TICK-000001`), totales, detalles y pagos.
+En el ejemplo, el pago en efectivo devuelve `cambioEntregado: 500.00`; el pago con tarjeta
+devuelve `montoRecibido: null` y `cambioEntregado: 0.00`.
 Si los pagos no suman el total, la API responde `400`.
 
 ### Paso 7 — Consultar la venta
@@ -1103,6 +1313,7 @@ Base: `/api/ventas`
     {"productoId": "…", "cantidad": 2}
   ],
   "pagos": [
+    {"metodoPagoId": "…", "monto": 3500.00, "montoRecibido": 4000.00},
     {"metodoPagoId": "…", "monto": 3500.00, "referencia": "REF-1"}
   ]
 }
@@ -1110,9 +1321,39 @@ Base: `/api/ventas`
 
 - El servidor calcula precios, descuentos, impuestos y total.
 - Los pagos deben sumar **exactamente** el total.
+- `montoRecibido` es opcional y **solo** aplica a efectivo:
+  - si se omite, se asume pago exacto (`cambioEntregado = 0.00`);
+  - si es mayor al `monto`, el backend calcula `cambioEntregado`;
+  - si es menor, responde `400`;
+  - en tarjeta/transferencia, solo se acepta si coincide con `monto`, pero no genera cambio.
 - Se requiere un turno de caja abierto.
 - Si un producto no tiene stock, la venta completa falla (`400`).
 - La venta descuenta stock y registra movimientos `SALIDA` en el Kardex.
+
+Fragmento de respuesta:
+
+```json
+"pagos": [
+  {
+    "pagoId": "…",
+    "metodoPagoId": "…",
+    "metodoPagoNombre": "Efectivo",
+    "monto": 3500.00,
+    "montoRecibido": 4000.00,
+    "cambioEntregado": 500.00,
+    "referencia": null
+  },
+  {
+    "pagoId": "…",
+    "metodoPagoId": "…",
+    "metodoPagoNombre": "Tarjeta",
+    "monto": 3500.00,
+    "montoRecibido": null,
+    "cambioEntregado": 0.00,
+    "referencia": "REF-1"
+  }
+]
+```
 
 #### Anular una venta
 
@@ -1273,7 +1514,7 @@ docker exec pos-postgres psql -U postgres -d pos_db -c \
 
 - Requiere PostgreSQL levantado (`docker compose up -d`), porque `ApiApplicationTests`
   carga el contexto real y aplica Liquibase.
-- Resultado esperado: **106 pruebas, 0 fallos**.
+- Resultado esperado: **116 pruebas, 0 fallos**.
 
 ### Qué cubre cada prueba
 
@@ -1286,7 +1527,8 @@ docker exec pos-postgres psql -U postgres -d pos_db -c \
 | `TurnoCajaTest` | Apertura, cierre, diferencia y montos inválidos |
 | `TurnoCajaUseCaseTest` | Un solo turno abierto, permisos de cierre y efectivo |
 | `VentaTest` | Pagos que suman el total, estados y reglas de anulación |
-| `VentaUseCaseTest` | Impuestos, descuentos, pagos mixtos, stock y turno |
+| `PagoTest` | Cálculo del cambio en efectivo, pago exacto y pagos sin cambio |
+| `VentaUseCaseTest` | Impuestos, descuentos, pagos mixtos, cambio de efectivo, stock y turno |
 | `AnularVentaUseCaseTest` | Permisos, turno abierto, reposición de stock, Kardex y auditoría |
 | `ResumenVentasTest` | Ticket promedio y caso sin ventas |
 | `ReporteUseCaseTest` | Rangos, límites, ventas por día y cierre de turno |
@@ -1446,7 +1688,7 @@ VENTA_RESP=$(curl -s -X POST "$BASE/api/ventas" \
       {\"productoId\": \"a0000000-0000-0000-0000-000000000002\", \"cantidad\": 1}
     ],
     \"pagos\": [
-      {\"metodoPagoId\": \"44444444-4444-4444-4444-444444444441\", \"monto\": 3500.00},
+      {\"metodoPagoId\": \"44444444-4444-4444-4444-444444444441\", \"monto\": 3500.00, \"montoRecibido\": 4000.00},
       {\"metodoPagoId\": \"44444444-4444-4444-4444-444444444442\", \"monto\": 3500.00, \"referencia\": \"REF-1\"}
     ]
   }")
@@ -1456,7 +1698,9 @@ TICKET=$(echo "$VENTA_RESP" | jq -r .numeroTicket)
 echo "venta=$VENTA ticket=$TICKET"
 ```
 
-Esperado: `201`, `estado = Completada`, `total = 7000.00`.
+Esperado: `201`, `estado = Completada`, `total = 7000.00` y, en el pago en efectivo,
+`montoRecibido = 4000.00` con `cambioEntregado = 500.00`. El pago con tarjeta conserva
+`montoRecibido = null` y `cambioEntregado = 0.00`.
 
 #### 7) Consultar la venta
 
@@ -1556,6 +1800,8 @@ valor en `montoFinalReal`.
 | Content-Type no soportado | `curl -i -X POST "$BASE/api/categorias" -H "Authorization: Bearer $ADMIN" -H "Content-Type: text/plain" -d 'texto'` | `415` |
 | Documento duplicado | Crear dos veces el mismo cliente | `409` |
 | Pagos que no suman | Venta con `pagos` por un monto distinto al total | `400` |
+| Efectivo insuficiente | Venta en efectivo con `montoRecibido` menor a `monto` | `400` |
+| Cambio en tarjeta | Venta con tarjeta y `montoRecibido` distinto a `monto` | `400` |
 | Anular venta de turno cerrado | Crear una venta, cerrar el turno y luego intentar anularla | `400` |
 | Cajero anula venta | `POST /api/ventas/{id}/anular` con token de cajero | `403` |
 
@@ -1614,7 +1860,7 @@ Para inventario, usa `POST /api/movimientos-stock` con `tipo = ENTRADA`, `SALIDA
 |---|---|---|
 | `Connection refused` a PostgreSQL | El contenedor no está corriendo | `docker compose up -d` |
 | `password authentication failed` | Credenciales distintas | Revisa `DB_USERNAME` / `DB_PASSWORD` |
-| `Schema-validation: missing table` | Migraciones no aplicadas o base incorrecta | Revisa el arranque; Liquibase debe aplicar `001`–`008` |
+| `Schema-validation: missing table` | Migraciones no aplicadas o base incorrecta | Revisa el arranque; Liquibase debe aplicar `001`–`009` |
 | `Liquibase checksum validation failed` | Se editó un changeset ya aplicado | Crea un changeset nuevo; no edites los aplicados |
 | `/scalar` responde `404` | Proceso viejo sin la dependencia de Scalar | Detén y vuelve a arrancar la app (`./mvnw clean spring-boot:run`) |
 | `/scalar` carga sin estilos | Falta `/scalar/scalar.js` o bloqueo de red | Verifica que `/scalar/scalar.js` responda `200` |
@@ -1722,8 +1968,9 @@ Los releases se marcan con tags, por ejemplo `v1.0.2-mvp`.
 
 ### Estado
 
-- 13 tablas de negocio y 8 migraciones aplicadas desde cero.
-- 106 pruebas unitarias y de contexto.
+- 13 tablas de negocio y 9 migraciones aplicadas desde cero.
+- 116 pruebas unitarias y de contexto.
+- Cambio de efectivo: `montoRecibido` y `cambioEntregado` persistidos y expuestos por la API.
 - Empaquetado y ejecución con `java -jar` verificados.
 - Documentación interactiva con Scalar.
 - Release `v1.0.3-mvp` (documentación) sobre `main`; API `1.0.2`.
@@ -1735,6 +1982,7 @@ Los releases se marcan con tags, por ejemplo `v1.0.2-mvp`.
 
 - Las ventas se pueden anular solo por un `Administrador` y solo si el turno sigue abierto.
 - La anulación repone stock y deja auditoría, pero no reintegra pagos ni genera notas de crédito.
+- No hay devoluciones de mercancía: el único “vuelto” implementado es el cambio de efectivo.
 - No hay CRUD de métodos de pago.
 - No hay exportación de reportes.
 - Una sola caja física (un turno abierto a la vez).
