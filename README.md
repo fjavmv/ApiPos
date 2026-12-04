@@ -947,10 +947,10 @@ Necesitas los `productoId` y el `precioVenta`. Recuerda que los precios son **si
 
 Supongamos dos productos:
 
-- `BEB-001` a `2000.00` × 2 = `4000.00`
-- `BEB-002` a `3000.00` × 1 = `3000.00`
-- Total = `7000.00`
-- Pagos: `3500.00` en efectivo + `3500.00` con tarjeta
+- `BEB-001` a `12.00` × 2 = `24.00`
+- `BEB-002` a `18.00` × 1 = `18.00`
+- Total = `42.00`
+- Pagos: `30.00` en efectivo (recibido `50.00`, cambio `20.00`) + `12.00` con tarjeta
 
 ```bash
 curl -X POST http://localhost:8080/api/ventas \
@@ -963,14 +963,14 @@ curl -X POST http://localhost:8080/api/ventas \
       {"productoId": "<BEB-002_ID>", "cantidad": 1}
     ],
     "pagos": [
-      {"metodoPagoId": "<EFECTIVO_ID>", "monto": 3500.00, "montoRecibido": 4000.00},
-      {"metodoPagoId": "<TARJETA_ID>", "monto": 3500.00, "referencia": "REF-1"}
+      {"metodoPagoId": "<EFECTIVO_ID>", "monto": 30.00, "montoRecibido": 50.00},
+      {"metodoPagoId": "<TARJETA_ID>", "monto": 12.00, "referencia": "REF-1"}
     ]
   }'
 ```
 
 La respuesta incluye `numeroTicket` (por ejemplo `TICK-000001`), totales, detalles y pagos.
-En el ejemplo, el pago en efectivo devuelve `cambioEntregado: 500.00`; el pago con tarjeta
+En el ejemplo, el pago en efectivo devuelve `cambioEntregado: 20.00`; el pago con tarjeta
 devuelve `montoRecibido: null` y `cambioEntregado: 0.00`.
 Si los pagos no suman el total, la API responde `400`.
 
@@ -1014,13 +1014,13 @@ Después de anular, la venta queda fuera de los reportes y del efectivo esperado
 ### Paso 10 — Cerrar el turno
 
 El sistema calcula `montoFinalSistema = montoInicial + efectivo cobrado`. Si abriste con
-`100.00` y cobraste `3500.00` en efectivo, el esperado es `3600.00`.
+`100.00` y cobraste `30.00` en efectivo, el esperado es `130.00`.
 
 ```bash
 curl -X PUT http://localhost:8080/api/turnos-caja/<TURNO_CAJA_ID>/cerrar \
   -H "Authorization: Bearer $CAJERO" \
   -H "Content-Type: application/json" \
-  -d '{"montoFinalReal": 3600.00}'
+  -d '{"montoFinalReal": 130.00}'
 ```
 
 La respuesta incluye `diferencia = montoFinalReal − montoFinalSistema`. `0.00` significa
@@ -1141,8 +1141,8 @@ Base: `/api/productos`
   "marcaId": "22222222-2222-2222-2222-222222222222",
   "proveedorId": "33333333-3333-3333-3333-333333333333",
   "presentacion": "Botella 600 ml",
-  "precioCompra": 1500.00,
-  "precioVenta": 2500.00,
+  "precioCompra": 9.00,
+  "precioVenta": 14.00,
   "tasaImpuesto": 0.00,
   "stockActual": 50,
   "stockMinimo": 10,
@@ -1275,7 +1275,7 @@ Base: `/api/turnos-caja`
 ```
 
 ```json
-{"montoFinalReal": 3600.00}
+{"montoFinalReal": 130.00}
 ```
 
 - Solo existe **un turno abierto** a la vez.
@@ -1313,8 +1313,8 @@ Base: `/api/ventas`
     {"productoId": "…", "cantidad": 2}
   ],
   "pagos": [
-    {"metodoPagoId": "…", "monto": 3500.00, "montoRecibido": 4000.00},
-    {"metodoPagoId": "…", "monto": 3500.00, "referencia": "REF-1"}
+    {"metodoPagoId": "…", "monto": 30.00, "montoRecibido": 50.00},
+    {"metodoPagoId": "…", "monto": 12.00, "referencia": "REF-1"}
   ]
 }
 ```
@@ -1338,16 +1338,16 @@ Fragmento de respuesta:
     "pagoId": "…",
     "metodoPagoId": "…",
     "metodoPagoNombre": "Efectivo",
-    "monto": 3500.00,
-    "montoRecibido": 4000.00,
-    "cambioEntregado": 500.00,
+    "monto": 30.00,
+    "montoRecibido": 50.00,
+    "cambioEntregado": 20.00,
     "referencia": null
   },
   {
     "pagoId": "…",
     "metodoPagoId": "…",
     "metodoPagoNombre": "Tarjeta",
-    "monto": 3500.00,
+    "monto": 12.00,
     "montoRecibido": null,
     "cambioEntregado": 0.00,
     "referencia": "REF-1"
@@ -1400,11 +1400,11 @@ Respuesta de `resumen-ventas`:
 ```json
 {
   "cantidadVentas": 1,
-  "subtotal": 7000.00,
+  "subtotal": 42.00,
   "totalDescuentos": 0.00,
   "totalImpuestos": 0.00,
-  "total": 7000.00,
-  "ticketPromedio": 7000.00
+  "total": 42.00,
+  "ticketPromedio": 42.00
 }
 ```
 
@@ -1476,16 +1476,16 @@ después de ventas, anulaciones o movimientos de Kardex.
 
 | SKU | `productoId` | Nombre | Precio venta | Stock inicial | Descuento |
 |---|---|---|---|---|---|
-| `BEB-001` | `a0000000-0000-0000-0000-000000000001` | Agua Cristal 600 ml | `2000.00` | 120 | 0% |
-| `BEB-002` | `a0000000-0000-0000-0000-000000000002` | Coca-Cola 400 ml | `3000.00` | 80 | 0% |
-| `BEB-003` | `a0000000-0000-0000-0000-000000000003` | Pepsi 400 ml | `2900.00` | 60 | 5% |
-| `BEB-004` | `a0000000-0000-0000-0000-000000000004` | Jugo Hit Naranja 500 ml | `3500.00` | 40 | 0% |
-| `BEB-005` | `a0000000-0000-0000-0000-000000000005` | Gatorade Azul 500 ml | `4000.00` | 50 | 0% |
-| `BEB-006` | `a0000000-0000-0000-0000-000000000006` | Red Bull 250 ml | `6500.00` | 36 | 0% |
-| `BEB-007` | `a0000000-0000-0000-0000-000000000007` | Leche Entera 1 L | `4200.00` | 48 | 0% |
-| `BEB-008` | `a0000000-0000-0000-0000-000000000008` | Café Molido 250 g | `10500.00` | 30 | 0% |
-| `BEB-009` | `a0000000-0000-0000-0000-000000000009` | Té Verde 25 sobres | `6200.00` | 25 | 0% |
-| `BEB-010` | `a0000000-0000-0000-0000-000000000010` | Agua con Gas 1.5 L | `2500.00` | 70 | 0% |
+| `BEB-001` | `a0000000-0000-0000-0000-000000000001` | Agua Cristal 600 ml | `12.00` | 120 | 0% |
+| `BEB-002` | `a0000000-0000-0000-0000-000000000002` | Coca-Cola 400 ml | `18.00` | 80 | 0% |
+| `BEB-003` | `a0000000-0000-0000-0000-000000000003` | Pepsi 400 ml | `17.00` | 60 | 5% |
+| `BEB-004` | `a0000000-0000-0000-0000-000000000004` | Jugo Hit Naranja 500 ml | `16.00` | 40 | 0% |
+| `BEB-005` | `a0000000-0000-0000-0000-000000000005` | Gatorade Azul 500 ml | `22.00` | 50 | 0% |
+| `BEB-006` | `a0000000-0000-0000-0000-000000000006` | Red Bull 250 ml | `38.00` | 36 | 0% |
+| `BEB-007` | `a0000000-0000-0000-0000-000000000007` | Leche Entera 1 L | `26.00` | 48 | 0% |
+| `BEB-008` | `a0000000-0000-0000-0000-000000000008` | Café Molido 250 g | `65.00` | 30 | 0% |
+| `BEB-009` | `a0000000-0000-0000-0000-000000000009` | Té Verde 25 sobres | `42.00` | 25 | 0% |
+| `BEB-010` | `a0000000-0000-0000-0000-000000000010` | Agua con Gas 1.5 L | `15.00` | 70 | 0% |
 
 Los precios son **sin impuesto**. Todos los productos de ejemplo tienen `tasa_impuesto = 0`
 salvo que se modifiquen; `BEB-003` tiene descuento del 5 %.
@@ -1672,10 +1672,10 @@ TURNO=$(curl -s "$BASE/api/turnos-caja/abierto" \
 
 Usamos:
 
-- `BEB-001` × 2 = `4000.00`
-- `BEB-002` × 1 = `3000.00`
-- Total = `7000.00`
-- Pagos: `3500.00` efectivo + `3500.00` tarjeta
+- `BEB-001` × 2 = `24.00`
+- `BEB-002` × 1 = `18.00`
+- Total = `42.00`
+- Pagos: `30.00` efectivo (recibido `50.00`, cambio `20.00`) + `12.00` tarjeta
 
 ```bash
 VENTA_RESP=$(curl -s -X POST "$BASE/api/ventas" \
@@ -1688,8 +1688,8 @@ VENTA_RESP=$(curl -s -X POST "$BASE/api/ventas" \
       {\"productoId\": \"a0000000-0000-0000-0000-000000000002\", \"cantidad\": 1}
     ],
     \"pagos\": [
-      {\"metodoPagoId\": \"44444444-4444-4444-4444-444444444441\", \"monto\": 3500.00, \"montoRecibido\": 4000.00},
-      {\"metodoPagoId\": \"44444444-4444-4444-4444-444444444442\", \"monto\": 3500.00, \"referencia\": \"REF-1\"}
+      {\"metodoPagoId\": \"44444444-4444-4444-4444-444444444441\", \"monto\": 30.00, \"montoRecibido\": 50.00},
+      {\"metodoPagoId\": \"44444444-4444-4444-4444-444444444442\", \"monto\": 12.00, \"referencia\": \"REF-1\"}
     ]
   }")
 
@@ -1698,8 +1698,8 @@ TICKET=$(echo "$VENTA_RESP" | jq -r .numeroTicket)
 echo "venta=$VENTA ticket=$TICKET"
 ```
 
-Esperado: `201`, `estado = Completada`, `total = 7000.00` y, en el pago en efectivo,
-`montoRecibido = 4000.00` con `cambioEntregado = 500.00`. El pago con tarjeta conserva
+Esperado: `201`, `estado = Completada`, `total = 42.00` y, en el pago en efectivo,
+`montoRecibido = 50.00` con `cambioEntregado = 20.00`. El pago con tarjeta conserva
 `montoRecibido = null` y `cambioEntregado = 0.00`.
 
 #### 7) Consultar la venta
@@ -1737,8 +1737,8 @@ curl -s "$BASE/api/reportes/ventas-por-dia" \
   -H "Authorization: Bearer $ADMIN" | jq
 ```
 
-Comprueba que `resumen-ventas.total` incluye los `7000.00` de la venta y que
-`cierre-turno.totalEfectivo` es `3500.00`.
+Comprueba que `resumen-ventas.total` incluye los `42.00` de la venta y que
+`cierre-turno.totalEfectivo` es `30.00`.
 
 #### 9) Anular la venta (solo administrador)
 
@@ -1784,7 +1784,7 @@ curl -s -X PUT "$BASE/api/turnos-caja/$TURNO/cerrar" \
   | jq '{montoInicial, montoFinalSistema, montoFinalReal, diferencia, estado}'
 ```
 
-Si **no** anulaste la venta, el efectivo esperado es `100.00 + 3500.00 = 3600.00`; usa ese
+Si **no** anulaste la venta, el efectivo esperado es `100.00 + 30.00 = 130.00`; usa ese
 valor en `montoFinalReal`.
 
 #### 11) Casos de error esperados
